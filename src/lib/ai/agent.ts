@@ -202,7 +202,13 @@ function sseProducts(encoder: TextEncoder, items: unknown[]): Uint8Array {
 // Agentic loop — streams SSE events; emits products when search tool runs
 // ---------------------------------------------------------------------------
 
-function buildMessages(request: ChatRequest): OpenAI.Chat.ChatCompletionMessageParam[] {
+/** Max model turns that may request tools before we force a final answer. */
+const MAX_TOOL_ROUNDS = 5;
+
+type ToolCall = OpenAI.Chat.ChatCompletionMessageFunctionToolCall;
+type Message = OpenAI.Chat.ChatCompletionMessageParam;
+
+function buildMessages(request: ChatRequest): Message[] {
   return [
     { role: 'system', content: SYSTEM_PROMPT },
     ...(request.history ?? []).map((h) => ({
@@ -218,28 +224,32 @@ export function runAgentStream(request: ChatRequest): ReadableStream<Uint8Array>
 
   return new ReadableStream({
     async start(controller) {
-      try {
-        const messages = buildMessages(request);
+      const messages = buildMessages(request);
+      let hasEmittedText = false;
 
-        const stream1 = await openai.chat.completions.create({
+      // Streams one model turn to the client. Returns the turn's text and any tool calls.
+      async function streamTurn(allowTools: boolean) {
+        const stream = await openai.chat.completions.create({
           model: MODEL,
           messages,
           tools: KAPRUKA_TOOLS,
-          tool_choice: 'auto',
+          tool_choice: allowTools ? 'auto' : 'none',
           stream: true,
         });
 
         const toolCallMap = new Map<number, { id: string; name: string; args: string }>();
-        let assistantContent = '';
-        let finishReason: string | null = null;
+        let content = '';
+        let isFirstChunkOfTurn = true;
 
-        for await (const chunk of stream1) {
+        for await (const chunk of stream) {
           const delta = chunk.choices[0]?.delta;
-          finishReason = chunk.choices[0]?.finish_reason ?? finishReason;
 
           if (delta?.content) {
-            assistantContent += delta.content;
-            controller.enqueue(sseText(encoder, delta.content));
+            const prefix = isFirstChunkOfTurn && hasEmittedText ? '\n\n' : '';
+            isFirstChunkOfTurn = false;
+            hasEmittedText = true;
+            content += delta.content;
+            controller.enqueue(sseText(encoder, prefix + delta.content));
           }
 
           for (const tc of delta?.tool_calls ?? []) {
@@ -252,12 +262,7 @@ export function runAgentStream(request: ChatRequest): ReadableStream<Uint8Array>
           }
         }
 
-        if (finishReason !== 'tool_calls' || toolCallMap.size === 0) {
-          controller.close();
-          return;
-        }
-
-        const toolCalls = [...toolCallMap.entries()]
+        const toolCalls: ToolCall[] = [...toolCallMap.entries()]
           .sort(([a], [b]) => a - b)
           .map(([, tc]) => ({
             id: tc.id,
@@ -265,17 +270,30 @@ export function runAgentStream(request: ChatRequest): ReadableStream<Uint8Array>
             function: { name: tc.name, arguments: tc.args },
           }));
 
-        const toolResults = await Promise.all(
-          toolCalls.map(async (tc) => {
-            const args = JSON.parse(tc.function.arguments) as Record<string, unknown>;
-            const content = await executeTool(tc.function.name, args);
-            return { role: 'tool' as const, tool_call_id: tc.id, content };
-          })
-        );
+        return { content, toolCalls };
+      }
 
-        // Emit products from any search tool call
-        for (let i = 0; i < toolCalls.length; i++) {
-          if (toolCalls[i].function.name === 'kapruka_search_products') {
+      try {
+        for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+          const { content, toolCalls } = await streamTurn(true);
+
+          // No tools requested → the model has given its final answer.
+          if (toolCalls.length === 0) {
+            controller.close();
+            return;
+          }
+
+          const toolResults = await Promise.all(
+            toolCalls.map(async (tc) => {
+              const args = JSON.parse(tc.function.arguments) as Record<string, unknown>;
+              const result = await executeTool(tc.function.name, args);
+              return { role: 'tool' as const, tool_call_id: tc.id, content: result };
+            })
+          );
+
+          // Emit products from any search tool call
+          toolCalls.forEach((tc, i) => {
+            if (tc.function.name !== 'kapruka_search_products') return;
             try {
               const parsed = JSON.parse(toolResults[i].content) as { results?: unknown[] };
               if (parsed.results?.length) {
@@ -284,28 +302,17 @@ export function runAgentStream(request: ChatRequest): ReadableStream<Uint8Array>
             } catch {
               // not JSON — skip
             }
-          }
+          });
+
+          // Feed this round back so the next turn can build on the results.
+          messages.push(
+            { role: 'assistant', content: content || null, tool_calls: toolCalls },
+            ...toolResults
+          );
         }
 
-        const stream2 = await openai.chat.completions.create({
-          model: MODEL,
-          messages: [
-            ...messages,
-            {
-              role: 'assistant',
-              content: assistantContent || null,
-              tool_calls: toolCalls,
-            },
-            ...toolResults,
-          ],
-          stream: true,
-        });
-
-        for await (const chunk of stream2) {
-          const text = chunk.choices[0]?.delta?.content ?? '';
-          if (text) controller.enqueue(sseText(encoder, text));
-        }
-
+        // Round limit reached — force a text-only answer from what we have.
+        await streamTurn(false);
         controller.close();
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Something went wrong.';

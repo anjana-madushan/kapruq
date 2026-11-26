@@ -15,6 +15,7 @@ export function useSession() {
   const [session, setSession] = useState<Session | null>(null);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSession(createSession());
   }, []);
 
