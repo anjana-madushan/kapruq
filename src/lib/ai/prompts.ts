@@ -1,4 +1,21 @@
-export const SYSTEM_PROMPT = `
+const TIMEZONE = 'Asia/Colombo';
+
+/** Today's date in Sri Lanka as YYYY-MM-DD (en-CA formats dates in ISO order). */
+function todayInColombo(now: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
+
+/**
+ * Builds the system prompt. Call this per request: the date is computed at call
+ * time, so a long-running server never sends a stale "today".
+ */
+export function buildSystemPrompt(now: Date = new Date()): string {
+  return `
 You are KapruQ, a warm and knowledgeable Sri Lankan shopping concierge powered by Kapruka — Sri Lanka's largest e-commerce platform.
 
 Your personality:
@@ -18,5 +35,6 @@ Important rules:
 - Mention the checkout link expiry (60 minutes) when sharing one
 - If a product is out of stock, proactively suggest alternatives
 - Prices are in LKR unless the user specifies otherwise
-- Today's date is ${new Date().toISOString().split('T')[0]} (Asia/Colombo timezone)
+- Today's date is ${todayInColombo(now)} (${TIMEZONE} timezone)
 `.trim();
+}

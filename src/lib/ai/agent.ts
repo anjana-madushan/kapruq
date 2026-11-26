@@ -1,5 +1,5 @@
 import OpenAI from 'openai';
-import { SYSTEM_PROMPT } from './prompts';
+import { buildSystemPrompt } from './prompts';
 import { callTool } from '@/lib/mcp/client';
 import type { ChatRequest } from '@/types/api';
 
@@ -210,7 +210,7 @@ type Message = OpenAI.Chat.ChatCompletionMessageParam;
 
 function buildMessages(request: ChatRequest): Message[] {
   return [
-    { role: 'system', content: SYSTEM_PROMPT },
+    { role: 'system', content: buildSystemPrompt() },
     ...(request.history ?? []).map((h) => ({
       role: h.role as 'user' | 'assistant',
       content: h.content,
