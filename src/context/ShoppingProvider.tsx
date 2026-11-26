@@ -12,8 +12,8 @@ export function ShoppingProvider({ children }: { children: React.ReactNode }) {
   const sessionId = session?.id ?? '';
 
   const { products, isSearching, setProducts } = useProducts();
-  const { messages, isLoading, sendMessage } = useChat(sessionId, setProducts);
   const { cart, addToCart, removeFromCart, updateQuantity, clearCart } = useCart();
+  const { messages, isLoading, sendMessage } = useChat(sessionId, setProducts, cart.items);
   const [isCartOpen, setCartOpen] = useState(false);
 
   return (

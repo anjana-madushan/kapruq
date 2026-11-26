@@ -3,6 +3,8 @@
 import { useState, useCallback } from 'react';
 import type { Message } from '@/types/chat';
 import type { Product, ProductCategory } from '@/types/product';
+import type { CartItem } from '@/types/cart';
+import type { ChatCartItem } from '@/types/api';
 
 // Minimal shape that need from the MCP search result items
 interface RawProduct {
@@ -37,9 +39,19 @@ function toProduct(raw: RawProduct): Product {
   };
 }
 
+function toChatCart(items: CartItem[]): ChatCartItem[] {
+  return items.map(({ product, quantity }) => ({
+    product_id: product.id,
+    name: product.name,
+    quantity,
+    price: product.price,
+  }));
+}
+
 export function useChat(
   sessionId: string,
-  onProducts?: (products: Product[]) => void
+  onProducts?: (products: Product[]) => void,
+  cartItems: CartItem[] = []
 ) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -65,6 +77,7 @@ export function useChat(
           message: content,
           sessionId,
           history: messages.map((m) => ({ role: m.role, content: m.content })),
+          cart: toChatCart(cartItems),
         }),
       });
 
@@ -126,7 +139,7 @@ export function useChat(
     } finally {
       setIsLoading(false);
     }
-  }, [messages, sessionId, onProducts]);
+  }, [messages, sessionId, onProducts, cartItems]);
 
   return { messages, isLoading, sendMessage };
 }

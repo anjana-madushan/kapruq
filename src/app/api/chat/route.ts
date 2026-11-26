@@ -8,6 +8,18 @@ const ChatRequestSchema = z.object({
   history: z
     .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string() }))
     .optional(),
+  // Mirrors kapruka_create_order limits: 1–30 lines; quantity 1–99.
+  cart: z
+    .array(
+      z.object({
+        product_id: z.string().min(1).max(100),
+        name: z.string().max(300),
+        quantity: z.number().int().min(1).max(99),
+        price: z.number().nonnegative(),
+      })
+    )
+    .max(30)
+    .optional(),
 });
 
 export async function POST(request: NextRequest) {

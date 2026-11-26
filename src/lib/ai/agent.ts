@@ -231,6 +231,22 @@ const MAX_TOOL_ROUNDS = 5;
 type ToolCall = OpenAI.Chat.ChatCompletionMessageFunctionToolCall;
 type Message = OpenAI.Chat.ChatCompletionMessageParam;
 
+/** Describes the UI cart so the agent can check it out with real product IDs. */
+function buildCartContext(cart: ChatRequest['cart'] = []): string {
+  if (cart.length === 0) return 'Current cart: empty.';
+
+  const lines = cart.map(
+    (i) => `- ${i.name} (product_id: ${i.product_id}) × ${i.quantity} — LKR ${(i.price * i.quantity).toLocaleString()}`
+  );
+  const total = cart.reduce((sum, i) => sum + i.price * i.quantity, 0);
+
+  return [
+    'Current cart (from the shopping UI; use these product IDs and quantities for kapruka_create_order):',
+    ...lines,
+    `Estimated items total: LKR ${total.toLocaleString()} (final total comes from kapruka_create_order).`,
+  ].join('\n');
+}
+
 function buildMessages(request: ChatRequest): Message[] {
   return [
     { role: 'system', content: buildSystemPrompt() },
@@ -238,6 +254,7 @@ function buildMessages(request: ChatRequest): Message[] {
       role: h.role as 'user' | 'assistant',
       content: h.content,
     })),
+    { role: 'system', content: buildCartContext(request.cart) },
     { role: 'user', content: request.message },
   ];
 }
