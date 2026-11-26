@@ -174,6 +174,29 @@ const KAPRUKA_TOOLS: OpenAI.Chat.ChatCompletionTool[] = [
 // Tool execution — calls MCP and returns result as string for OpenAI
 // ---------------------------------------------------------------------------
 
+type ParsedArgs =
+  | { ok: true; args: Record<string, unknown> }
+  | { ok: false; error: string };
+
+/**
+ * Parses model-generated tool arguments without throwing. A bad payload is
+ * reported back to the model as the tool result so it can retry next round.
+ */
+function parseToolArgs(raw: string): ParsedArgs {
+  // Tools with no required params may stream an empty string instead of "{}".
+  if (raw.trim() === '') return { ok: true, args: {} };
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return { ok: false, error: 'arguments must be a JSON object' };
+    }
+    return { ok: true, args: parsed as Record<string, unknown> };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'invalid JSON' };
+  }
+}
+
 async function executeTool(name: string, args: Record<string, unknown>): Promise<string> {
   const enriched =
     name === 'kapruka_search_products' || name === 'kapruka_get_product'
@@ -285,8 +308,11 @@ export function runAgentStream(request: ChatRequest): ReadableStream<Uint8Array>
 
           const toolResults = await Promise.all(
             toolCalls.map(async (tc) => {
-              const args = JSON.parse(tc.function.arguments) as Record<string, unknown>;
-              const result = await executeTool(tc.function.name, args);
+              const parsed = parseToolArgs(tc.function.arguments);
+              const result = parsed.ok
+                ? await executeTool(tc.function.name, parsed.args)
+                : `Error: arguments for ${tc.function.name} were not valid (${parsed.error}). ` +
+                  'Call the tool again with a valid JSON object.';
               return { role: 'tool' as const, tool_call_id: tc.id, content: result };
             })
           );
