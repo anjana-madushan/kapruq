@@ -55,6 +55,8 @@ export function useChat(
 ) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  // What the agent is doing right now (e.g. "Checking delivery to Kandy…"); null when idle.
+  const [agentStatus, setAgentStatus] = useState<string | null>(null);
 
   const sendMessage = useCallback(async (content: string) => {
     const userMessage: Message = {
@@ -114,7 +116,10 @@ export function useChat(
               items?: RawProduct[];
             };
 
-            if (parsed.type === 'text' && parsed.content) {
+            if (parsed.type === 'status' && parsed.content) {
+              setAgentStatus(parsed.content);
+            } else if (parsed.type === 'text' && parsed.content) {
+              setAgentStatus(null); // the model is talking again — progress label no longer applies
               if (firstText) {
                 setIsLoading(false);
                 firstText = false;
@@ -138,8 +143,9 @@ export function useChat(
       setMessages((prev) => prev.filter((m) => m.id !== assistantId));
     } finally {
       setIsLoading(false);
+      setAgentStatus(null);
     }
   }, [messages, sessionId, onProducts, cartItems]);
 
-  return { messages, isLoading, sendMessage };
+  return { messages, isLoading, agentStatus, sendMessage };
 }

@@ -8,14 +8,16 @@ import ChatInput from './ChatInput';
 import SuggestedPrompts from './SuggestedPrompts';
 
 export default function ChatPanel() {
-  const { messages, isLoading, sendMessage } = useShoppingContext();
+  const { messages, isLoading, agentStatus, sendMessage } = useShoppingContext();
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, agentStatus]);
 
   const isEmpty = messages.length === 0;
+  // A tool status can arrive after text has started, so it shows even when isLoading is false.
+  const indicator = agentStatus ?? (isLoading ? 'KapruQ is thinking…' : null);
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
@@ -35,11 +37,11 @@ export default function ChatPanel() {
             {messages.map((m) => (
               <MessageBubble key={m.id} message={m} />
             ))}
-            {isLoading && (
-              <div className="flex justify-start">
+            {indicator && (
+              <div className="flex justify-start" role="status" aria-live="polite">
                 <div className="flex items-center gap-2 rounded-2xl rounded-tl-sm bg-zinc-100 px-4 py-2.5 text-sm text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  KapruQ is thinking…
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                  {indicator}
                 </div>
               </div>
             )}

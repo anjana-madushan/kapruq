@@ -10,6 +10,7 @@ export interface ShoppingContextValue {
 
   messages: Message[];
   isLoading: boolean;
+  agentStatus: string | null;
   sendMessage: (content: string) => Promise<void>;
 
   products: Product[];

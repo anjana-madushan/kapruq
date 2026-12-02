@@ -221,6 +221,47 @@ function sseProducts(encoder: TextEncoder, items: unknown[]): Uint8Array {
   return encoder.encode(`data: ${JSON.stringify({ type: 'products', items })}\n\n`);
 }
 
+function sseStatus(encoder: TextEncoder, content: string): Uint8Array {
+  return encoder.encode(`data: ${JSON.stringify({ type: 'status', content })}\n\n`);
+}
+
+// ---------------------------------------------------------------------------
+// Status labels — human-readable progress shown while tools run
+// ---------------------------------------------------------------------------
+
+function str(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function describeToolCall(name: string, args: Record<string, unknown>): string {
+  switch (name) {
+    case 'kapruka_search_products': {
+      const q = str(args.q);
+      return q ? `🔍 Searching Kapruka for "${q}"…` : '🔍 Searching Kapruka…';
+    }
+    case 'kapruka_get_product':
+      return '📦 Getting product details…';
+    case 'kapruka_list_categories':
+      return '🗂️ Browsing categories…';
+    case 'kapruka_list_delivery_cities': {
+      const query = str(args.query);
+      return query ? `📍 Looking up cities matching "${query}"…` : '📍 Looking up delivery cities…';
+    }
+    case 'kapruka_check_delivery': {
+      const city = str(args.city);
+      return city ? `🚚 Checking delivery to ${city}…` : '🚚 Checking delivery…';
+    }
+    case 'kapruka_create_order':
+      return '🧾 Creating your order…';
+    case 'kapruka_track_order': {
+      const order = str(args.order_number);
+      return order ? `📬 Tracking order ${order}…` : '📬 Tracking your order…';
+    }
+    default:
+      return '⏳ Working on it…';
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Agentic loop — streams SSE events; emits products when search tool runs
 // ---------------------------------------------------------------------------
@@ -323,9 +364,16 @@ export function runAgentStream(request: ChatRequest): ReadableStream<Uint8Array>
             return;
           }
 
+          // Parse once up front: args feed both the status label and the tool call.
+          const calls = toolCalls.map((tc) => ({ tc, parsed: parseToolArgs(tc.function.arguments) }));
+
+          const labels = calls.map(({ tc, parsed }) =>
+            describeToolCall(tc.function.name, parsed.ok ? parsed.args : {})
+          );
+          controller.enqueue(sseStatus(encoder, [...new Set(labels)].join(' · ')));
+
           const toolResults = await Promise.all(
-            toolCalls.map(async (tc) => {
-              const parsed = parseToolArgs(tc.function.arguments);
+            calls.map(async ({ tc, parsed }) => {
               const result = parsed.ok
                 ? await executeTool(tc.function.name, parsed.args)
                 : `Error: arguments for ${tc.function.name} were not valid (${parsed.error}). ` +
@@ -352,6 +400,9 @@ export function runAgentStream(request: ChatRequest): ReadableStream<Uint8Array>
             { role: 'assistant', content: content || null, tool_calls: toolCalls },
             ...toolResults
           );
+
+          // Tools are done; the model is now reading their results.
+          controller.enqueue(sseStatus(encoder, '💭 Reviewing results…'));
         }
 
         // Round limit reached — force a text-only answer from what we have.
