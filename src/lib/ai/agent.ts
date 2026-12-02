@@ -1,7 +1,9 @@
 import OpenAI from 'openai';
+import { z } from 'zod';
 import { buildSystemPrompt } from './prompts';
 import { callTool } from '@/lib/mcp/client';
 import type { ChatRequest } from '@/types/api';
+import type { OrderSummary } from '@/types/chat';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 const MODEL = process.env.OPENAI_MODEL ?? 'gpt-4o-mini';
@@ -197,11 +199,15 @@ function parseToolArgs(raw: string): ParsedArgs {
   }
 }
 
+/** Tools whose results the app parses itself, so they must return JSON. */
+const JSON_RESULT_TOOLS = new Set([
+  'kapruka_search_products',
+  'kapruka_get_product',
+  'kapruka_create_order',
+]);
+
 async function executeTool(name: string, args: Record<string, unknown>): Promise<string> {
-  const enriched =
-    name === 'kapruka_search_products' || name === 'kapruka_get_product'
-      ? { ...args, response_format: 'json' }
-      : args;
+  const enriched = JSON_RESULT_TOOLS.has(name) ? { ...args, response_format: 'json' } : args;
   try {
     return await callTool(name, { params: enriched });
   } catch (err) {
@@ -223,6 +229,53 @@ function sseProducts(encoder: TextEncoder, items: unknown[]): Uint8Array {
 
 function sseStatus(encoder: TextEncoder, content: string): Uint8Array {
   return encoder.encode(`data: ${JSON.stringify({ type: 'status', content })}\n\n`);
+}
+
+function sseOrder(encoder: TextEncoder, order: OrderSummary): Uint8Array {
+  return encoder.encode(`data: ${JSON.stringify({ type: 'order', order })}\n\n`);
+}
+
+// ---------------------------------------------------------------------------
+// Order parsing — validates kapruka_create_order output before the UI trusts it
+// ---------------------------------------------------------------------------
+
+const CreateOrderResultSchema = z.object({
+  order_ref: z.string().min(1),
+  // https only: the URL becomes a clickable button, so never allow javascript: etc.
+  checkout_url: z.url().refine((u) => u.startsWith('https://'), 'must be https'),
+  expires_at: z.string().refine((s) => !Number.isNaN(Date.parse(s)), 'must be a date'),
+  summary: z.object({
+    items_total: z.number(),
+    delivery_fee: z.number(),
+    addons_total: z.number().optional(),
+    grand_total: z.number(),
+    currency: z.string().min(1),
+  }),
+});
+
+/** Returns the order for the payment card, or null if the result isn't a valid order. */
+function toOrderSummary(rawResult: string): OrderSummary | null {
+  let json: unknown;
+  try {
+    json = JSON.parse(rawResult);
+  } catch {
+    return null; // e.g. an error message from Kapruka — the model will explain it
+  }
+
+  const parsed = CreateOrderResultSchema.safeParse(json);
+  if (!parsed.success) return null;
+
+  const { order_ref, checkout_url, expires_at, summary } = parsed.data;
+  return {
+    orderRef: order_ref,
+    checkoutUrl: checkout_url,
+    expiresAt: new Date(expires_at).toISOString(),
+    currency: summary.currency,
+    itemsTotal: summary.items_total,
+    deliveryFee: summary.delivery_fee,
+    addonsTotal: summary.addons_total ?? 0,
+    grandTotal: summary.grand_total,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -393,6 +446,13 @@ export function runAgentStream(request: ChatRequest): ReadableStream<Uint8Array>
             } catch {
               // not JSON — skip
             }
+          });
+
+          // Emit a payment card for any successfully created order
+          toolCalls.forEach((tc, i) => {
+            if (tc.function.name !== 'kapruka_create_order') return;
+            const order = toOrderSummary(toolResults[i].content);
+            if (order) controller.enqueue(sseOrder(encoder, order));
           });
 
           // Feed this round back so the next turn can build on the results.

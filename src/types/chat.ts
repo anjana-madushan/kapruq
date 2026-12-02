@@ -2,12 +2,24 @@ import type { Product } from './product';
 
 export type MessageRole = 'user' | 'assistant';
 
+export interface OrderSummary {
+  orderRef: string;
+  checkoutUrl: string;
+  expiresAt: string;
+  currency: string;
+  itemsTotal: number;
+  deliveryFee: number;
+  addonsTotal: number;
+  grandTotal: number;
+}
+
 export interface Message {
   id: string;
   role: MessageRole;
   content: string;
   timestamp: Date;
   products?: Product[];
+  order?: OrderSummary;
 }
 
 export interface ChatSession {

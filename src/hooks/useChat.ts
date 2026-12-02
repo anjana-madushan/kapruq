@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback } from 'react';
-import type { Message } from '@/types/chat';
+import type { Message, OrderSummary } from '@/types/chat';
 import type { Product, ProductCategory } from '@/types/product';
 import type { CartItem } from '@/types/cart';
 import type { ChatCartItem } from '@/types/api';
@@ -114,6 +114,7 @@ export function useChat(
               type: string;
               content?: string;
               items?: RawProduct[];
+              order?: OrderSummary;
             };
 
             if (parsed.type === 'status' && parsed.content) {
@@ -133,6 +134,11 @@ export function useChat(
               );
             } else if (parsed.type === 'products' && parsed.items?.length) {
               onProducts?.(parsed.items.map(toProduct));
+            } else if (parsed.type === 'order' && parsed.order) {
+              const order = parsed.order;
+              setMessages((prev) =>
+                prev.map((m) => (m.id === assistantId ? { ...m, order } : m))
+              );
             }
           } catch {
             // malformed event — skip
