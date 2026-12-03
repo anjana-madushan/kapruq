@@ -20,6 +20,8 @@ export interface Message {
   timestamp: Date;
   products?: Product[];
   order?: OrderSummary;
+  /** Set when the reply failed: a user-facing reason. Error replies are never sent to the model. */
+  error?: string;
 }
 
 export interface ChatSession {

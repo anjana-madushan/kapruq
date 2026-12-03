@@ -235,6 +235,13 @@ function sseOrder(encoder: TextEncoder, order: OrderSummary): Uint8Array {
   return encoder.encode(`data: ${JSON.stringify({ type: 'order', order })}\n\n`);
 }
 
+/** App-level failure (not model output): shown as an error bubble, never added to history. */
+function sseError(encoder: TextEncoder, message: string): Uint8Array {
+  return encoder.encode(`data: ${JSON.stringify({ type: 'error', message })}\n\n`);
+}
+
+const FRIENDLY_SERVER_ERROR = 'Something went wrong on our side. Please try again.';
+
 // ---------------------------------------------------------------------------
 // Order parsing — validates kapruka_create_order output before the UI trusts it
 // ---------------------------------------------------------------------------
@@ -469,8 +476,9 @@ export function runAgentStream(request: ChatRequest): ReadableStream<Uint8Array>
         await streamTurn(false);
         controller.close();
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Something went wrong.';
-        controller.enqueue(sseText(encoder, `Sorry, I ran into an issue: ${msg}`));
+        // Full details for the developer; a safe, friendly message for the user.
+        console.error('[agent] run failed:', err);
+        controller.enqueue(sseError(encoder, FRIENDLY_SERVER_ERROR));
         controller.close();
       }
     },

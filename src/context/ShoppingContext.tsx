@@ -12,6 +12,8 @@ export interface ShoppingContextValue {
   isLoading: boolean;
   agentStatus: string | null;
   sendMessage: (content: string) => Promise<void>;
+  /** Re-sends the latest user message after a failed reply. */
+  retryLastMessage: () => void;
   /** Clears the conversation and product strip; the cart is kept. */
   startNewChat: () => void;
 

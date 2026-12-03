@@ -13,7 +13,7 @@ export function ShoppingProvider({ children }: { children: React.ReactNode }) {
 
   const { products, isSearching, setProducts, clearProducts } = useProducts();
   const { cart, addToCart, removeFromCart, updateQuantity, clearCart } = useCart();
-  const { messages, isLoading, agentStatus, sendMessage, clearMessages } = useChat(
+  const { messages, isLoading, agentStatus, sendMessage, retryLastMessage, clearMessages } = useChat(
     sessionId,
     setProducts,
     cart.items
@@ -33,6 +33,7 @@ export function ShoppingProvider({ children }: { children: React.ReactNode }) {
         isLoading,
         agentStatus,
         sendMessage,
+        retryLastMessage,
         startNewChat,
         products,
         isSearching,

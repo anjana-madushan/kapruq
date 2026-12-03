@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import type { Message, OrderSummary } from '@/types/chat';
 import type { Product, ProductCategory } from '@/types/product';
 import type { CartItem } from '@/types/cart';
@@ -27,9 +27,20 @@ function reviveMessages(stored: unknown): Message[] | undefined {
 /** Drops empty assistant placeholders and keeps only the latest messages. */
 function serializeMessages(messages: Message[]): Message[] {
   return messages
-    .filter((m) => m.role === 'user' || m.content || m.order)
+    .filter((m) => m.role === 'user' || m.content || m.order || m.error)
     .slice(-MAX_STORED_MESSAGES);
 }
+
+/** User-facing reasons a reply failed. Never raw technical errors. */
+const CHAT_ERRORS = {
+  network: "Couldn't reach KapruQ. Check your connection and try again.",
+  badRequest: "That message couldn't be sent. Please try rephrasing it.",
+  server: 'Something went wrong on our side. Please try again.',
+  interrupted: 'Reply interrupted.',
+} as const;
+
+/** An error whose message is already safe to show to the user. */
+class ChatError extends Error {}
 
 // Minimal shape that need from the MCP search result items
 interface RawProduct {
@@ -82,11 +93,17 @@ export function useChat(
     revive: reviveMessages,
     serialize: serializeMessages,
   });
+  // True for the whole request — until the stream ends, not just until the first text.
   const [isLoading, setIsLoading] = useState(false);
   // What the agent is doing right now (e.g. "Checking delivery to Kandy…"); null when idle.
   const [agentStatus, setAgentStatus] = useState<string | null>(null);
+  // Synchronous guard against overlapping requests (state updates are async).
+  const inFlightRef = useRef(false);
 
-  const sendMessage = useCallback(async (content: string) => {
+  const send = useCallback(async (content: string, baseMessages: Message[]) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+
     const userMessage: Message = {
       id: crypto.randomUUID(),
       role: 'user',
@@ -98,33 +115,62 @@ export function useChat(
     setIsLoading(true);
 
     const assistantId = crypto.randomUUID();
+    let receivedReply = false; // any text or order arrived
+
+    // Marks the assistant reply as failed, creating it if it doesn't exist yet.
+    // Partial text already streamed is kept.
+    const failReply = (reason: string) => {
+      setMessages((prev) =>
+        prev.some((m) => m.id === assistantId)
+          ? prev.map((m) => (m.id === assistantId ? { ...m, error: reason } : m))
+          : [
+              ...prev,
+              { id: assistantId, role: 'assistant', content: '', timestamp: new Date(), error: reason },
+            ]
+      );
+    };
 
     try {
-      const response = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: content,
-          sessionId,
-          history: messages.map((m) => ({ role: m.role, content: m.content })),
-          cart: toChatCart(cartItems),
-        }),
-      });
+      let response: Response;
+      try {
+        response = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: content,
+            sessionId,
+            // Failed replies are app messages, not conversation — keep them from the model.
+            history: baseMessages
+              .filter((m) => !m.error)
+              .map((m) => ({ role: m.role, content: m.content })),
+            cart: toChatCart(cartItems),
+          }),
+        });
+      } catch {
+        throw new ChatError(CHAT_ERRORS.network);
+      }
 
-      if (!response.ok) throw new Error('Chat request failed');
+      if (!response.ok || !response.body) {
+        throw new ChatError(response.status === 400 ? CHAT_ERRORS.badRequest : CHAT_ERRORS.server);
+      }
 
       setMessages((prev) => [
         ...prev,
         { id: assistantId, role: 'assistant', content: '', timestamp: new Date() },
       ]);
 
-      const reader = response.body!.getReader();
+      const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let sseBuffer = '';
-      let firstText = true;
 
       while (true) {
-        const { done, value } = await reader.read();
+        let chunk: ReadableStreamReadResult<Uint8Array>;
+        try {
+          chunk = await reader.read();
+        } catch {
+          throw new ChatError(receivedReply ? CHAT_ERRORS.interrupted : CHAT_ERRORS.network);
+        }
+        const { done, value } = chunk;
         if (done) break;
 
         sseBuffer += decoder.decode(value, { stream: true });
@@ -141,18 +187,20 @@ export function useChat(
             const parsed = JSON.parse(dataLine.slice(6)) as {
               type: string;
               content?: string;
+              message?: string;
               items?: RawProduct[];
               order?: OrderSummary;
             };
 
-            if (parsed.type === 'status' && parsed.content) {
+            if (parsed.type === 'error') {
+              failReply(parsed.message || CHAT_ERRORS.server);
+              setAgentStatus(null);
+              receivedReply = true; // the failure is already shown; don't add a second one
+            } else if (parsed.type === 'status' && parsed.content) {
               setAgentStatus(parsed.content);
             } else if (parsed.type === 'text' && parsed.content) {
               setAgentStatus(null); // the model is talking again — progress label no longer applies
-              if (firstText) {
-                setIsLoading(false);
-                firstText = false;
-              }
+              receivedReply = true;
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantId
@@ -164,6 +212,7 @@ export function useChat(
               onProducts?.(parsed.items.map(toProduct));
             } else if (parsed.type === 'order' && parsed.order) {
               const order = parsed.order;
+              receivedReply = true;
               setMessages((prev) =>
                 prev.map((m) => (m.id === assistantId ? { ...m, order } : m))
               );
@@ -173,15 +222,33 @@ export function useChat(
           }
         }
       }
-    } catch {
-      setMessages((prev) => prev.filter((m) => m.id !== assistantId));
+
+      // Stream closed cleanly but nothing came back — treat as a failure, not silence.
+      if (!receivedReply) throw new ChatError(CHAT_ERRORS.server);
+    } catch (err) {
+      failReply(err instanceof ChatError ? err.message : CHAT_ERRORS.server);
     } finally {
+      inFlightRef.current = false;
       setIsLoading(false);
       setAgentStatus(null);
     }
-  }, [messages, sessionId, onProducts, cartItems, setMessages]);
+  }, [sessionId, onProducts, cartItems, setMessages]);
+
+  const sendMessage = useCallback(
+    (content: string) => send(content, messages),
+    [send, messages]
+  );
+
+  /** Re-sends the latest user message, replacing it and its failed reply. */
+  const retryLastMessage = useCallback(() => {
+    const lastUserIndex = messages.findLastIndex((m) => m.role === 'user');
+    if (lastUserIndex === -1) return;
+    const base = messages.slice(0, lastUserIndex);
+    setMessages(base);
+    void send(messages[lastUserIndex].content, base);
+  }, [messages, send, setMessages]);
 
   const clearMessages = useCallback(() => setMessages([]), [setMessages]);
 
-  return { messages, isLoading, agentStatus, sendMessage, clearMessages };
+  return { messages, isLoading, agentStatus, sendMessage, retryLastMessage, clearMessages };
 }

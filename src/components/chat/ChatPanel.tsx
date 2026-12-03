@@ -8,7 +8,7 @@ import ChatInput from './ChatInput';
 import SuggestedPrompts from './SuggestedPrompts';
 
 export default function ChatPanel() {
-  const { messages, isLoading, agentStatus, sendMessage } = useShoppingContext();
+  const { messages, isLoading, agentStatus, sendMessage, retryLastMessage } = useShoppingContext();
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -16,8 +16,10 @@ export default function ChatPanel() {
   }, [messages, agentStatus]);
 
   const isEmpty = messages.length === 0;
-  // A tool status can arrive after text has started, so it shows even when isLoading is false.
-  const indicator = agentStatus ?? (isLoading ? 'KapruQ is thinking…' : null);
+  const last = messages.at(-1);
+  // isLoading now lasts the whole request, so "thinking" only shows until the reply starts.
+  const replyStarted = last?.role === 'assistant' && Boolean(last.content || last.order || last.error);
+  const indicator = agentStatus ?? (isLoading && !replyStarted ? 'KapruQ is thinking…' : null);
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
@@ -35,7 +37,12 @@ export default function ChatPanel() {
         ) : (
           <div className="flex flex-col gap-3">
             {messages.map((m) => (
-              <MessageBubble key={m.id} message={m} />
+              <MessageBubble
+                key={m.id}
+                message={m}
+                // Retry only makes sense for the latest reply, and not mid-request.
+                onRetry={m === last && m.error && !isLoading ? retryLastMessage : undefined}
+              />
             ))}
             {indicator && (
               <div className="flex justify-start" role="status" aria-live="polite">

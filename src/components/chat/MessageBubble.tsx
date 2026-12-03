@@ -1,14 +1,19 @@
 import ReactMarkdown from 'react-markdown';
+import { AlertTriangle, RotateCcw } from 'lucide-react';
 import type { Message } from '@/types/chat';
 import ProductCarousel from '@/components/products/ProductCarousel';
 import OrderCard from './OrderCard';
 
 interface MessageBubbleProps {
   message: Message;
+  /** Shown as a "Try again" button on a failed reply. */
+  onRetry?: () => void;
 }
 
-export default function MessageBubble({ message }: MessageBubbleProps) {
-  if (!message.content && !message.order && message.role === 'assistant') return null;
+export default function MessageBubble({ message, onRetry }: MessageBubbleProps) {
+  if (!message.content && !message.order && !message.error && message.role === 'assistant') {
+    return null;
+  }
 
   const isUser = message.role === 'user';
 
@@ -49,6 +54,24 @@ export default function MessageBubble({ message }: MessageBubbleProps) {
           <ProductCarousel products={message.products} />
         )}
         {message.order && <OrderCard order={message.order} />}
+        {message.error && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-2 rounded-2xl rounded-tl-sm border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{message.error}</span>
+            {onRetry && (
+              <button
+                onClick={onRetry}
+                className="ml-auto flex items-center gap-1 rounded-full border border-red-300 px-2.5 py-1 text-xs font-medium hover:bg-red-100 dark:border-red-800 dark:hover:bg-red-900/40"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Try again
+              </button>
+            )}
+          </div>
+        )}
         <span className="px-1 text-[10px] text-zinc-400">
           {message.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
         </span>
