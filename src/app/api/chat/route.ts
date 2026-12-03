@@ -4,6 +4,13 @@ import { runAgentStream } from '@/lib/ai/agent';
 import { checkRateLimit, getClientKey } from '@/lib/rate-limit';
 import { MAX_HISTORY_MESSAGES, MAX_MESSAGE_LENGTH } from '@/lib/chat-limits';
 
+/**
+ * Max seconds this route may run, including the streamed reply. A checkout can take
+ * several agent rounds (OpenAI + Kapruka each), so allow the full 300 s — the Vercel
+ * Hobby maximum and its Fluid-compute default — rather than relying on project settings.
+ */
+export const maxDuration = 300;
+
 /** Generous for 50 stored messages + cart, far below anything abusive. */
 const MAX_BODY_BYTES = 64 * 1024;
 
