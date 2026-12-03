@@ -1,7 +1,6 @@
 import ReactMarkdown from 'react-markdown';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
 import type { Message } from '@/types/chat';
-import ProductCarousel from '@/components/products/ProductCarousel';
 import OrderCard from './OrderCard';
 
 interface MessageBubbleProps {
@@ -49,9 +48,6 @@ export default function MessageBubble({ message, onRetry }: MessageBubbleProps) 
               </ReactMarkdown>
             )}
           </div>
-        )}
-        {message.products && message.products.length > 0 && (
-          <ProductCarousel products={message.products} />
         )}
         {message.order && <OrderCard order={message.order} />}
         {message.error && (

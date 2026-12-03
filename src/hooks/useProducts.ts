@@ -1,9 +1,7 @@
 'use client';
 
-import { useState, useCallback } from 'react';
-import axios from 'axios';
+import { useCallback } from 'react';
 import type { Product } from '@/types/product';
-import type { SearchProductsRequest } from '@/types/api';
 import { usePersistentState } from './usePersistentState';
 
 /** Keeps only well-formed products from storage. */
@@ -15,26 +13,13 @@ function reviveProducts(stored: unknown): Product[] | undefined {
   );
 }
 
+/** Products shown in the strip. Filled by the agent's search results (via useChat). */
 export function useProducts() {
   const [products, setProducts] = usePersistentState<Product[]>('products', [], {
     revive: reviveProducts,
   });
-  const [isSearching, setIsSearching] = useState(false);
-
-  const searchProducts = useCallback(async (params: SearchProductsRequest) => {
-    setIsSearching(true);
-    try {
-      const { data } = await axios.post<{ products: Product[] }>(
-        '/api/mcp/search-products',
-        params
-      );
-      setProducts(data.products);
-    } finally {
-      setIsSearching(false);
-    }
-  }, [setProducts]);
 
   const clearProducts = useCallback(() => setProducts([]), [setProducts]);
 
-  return { products, isSearching, setProducts, searchProducts, clearProducts };
+  return { products, setProducts, clearProducts };
 }

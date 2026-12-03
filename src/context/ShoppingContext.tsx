@@ -18,8 +18,6 @@ export interface ShoppingContextValue {
   startNewChat: () => void;
 
   products: Product[];
-  isSearching: boolean;
-  setProducts: (products: Product[]) => void;
 
   cart: Cart;
   addToCart: (product: Product) => void;

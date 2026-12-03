@@ -11,7 +11,7 @@ export function ShoppingProvider({ children }: { children: React.ReactNode }) {
   const { session } = useSession();
   const sessionId = session?.id ?? '';
 
-  const { products, isSearching, setProducts, clearProducts } = useProducts();
+  const { products, setProducts, clearProducts } = useProducts();
   const { cart, addToCart, removeFromCart, updateQuantity, clearCart } = useCart();
   const { messages, isLoading, agentStatus, sendMessage, retryLastMessage, clearMessages } = useChat(
     sessionId,
@@ -36,8 +36,6 @@ export function ShoppingProvider({ children }: { children: React.ReactNode }) {
         retryLastMessage,
         startNewChat,
         products,
-        isSearching,
-        setProducts,
         cart,
         addToCart,
         removeFromCart,

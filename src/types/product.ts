@@ -15,13 +15,4 @@ export interface Product {
   imageUrl: string;
   category: ProductCategory;
   inStock: boolean;
-  deliveryDays?: number;
-  rating?: number;
-  reviewCount?: number;
-}
-
-export interface ProductSearchResult {
-  products: Product[];
-  total: number;
-  query: string;
 }
