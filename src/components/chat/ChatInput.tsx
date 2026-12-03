@@ -2,6 +2,7 @@
 
 import { useState, useRef } from 'react';
 import { Send } from 'lucide-react';
+import { MAX_MESSAGE_LENGTH } from '@/lib/chat-limits';
 
 interface ChatInputProps {
   onSend: (message: string) => void;
@@ -44,6 +45,7 @@ export default function ChatInput({ onSend, isLoading }: ChatInputProps) {
         onKeyDown={handleKeyDown}
         onInput={handleInput}
         placeholder="Ask KapruQ anything..."
+        maxLength={MAX_MESSAGE_LENGTH}
         disabled={isLoading}
         className="flex-1 resize-none rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-400 focus:outline-none focus:ring-1 focus:ring-emerald-400 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
       />

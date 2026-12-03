@@ -6,6 +6,7 @@ import type { Product, ProductCategory } from '@/types/product';
 import type { CartItem } from '@/types/cart';
 import type { ChatCartItem } from '@/types/api';
 import { usePersistentState } from './usePersistentState';
+import { MAX_HISTORY_MESSAGES } from '@/lib/chat-limits';
 
 /** Most recent messages kept in storage (the whole history is sent to the model each turn). */
 const MAX_STORED_MESSAGES = 50;
@@ -38,6 +39,25 @@ const CHAT_ERRORS = {
   server: 'Something went wrong on our side. Please try again.',
   interrupted: 'Reply interrupted.',
 } as const;
+
+/** 429 message, using the server's Retry-After (seconds) when present. */
+function rateLimitedMessage(retryAfter: string | null): string {
+  const seconds = Number(retryAfter);
+  const wait =
+    Number.isFinite(seconds) && seconds > 0
+      ? seconds < 60
+        ? `about ${Math.ceil(seconds)} seconds`
+        : `about ${Math.ceil(seconds / 60)} minutes`
+      : 'a moment';
+  return `You're sending messages too quickly. Please wait ${wait} and try again.`;
+}
+
+/** Maps a failed HTTP response to a user-facing reason. */
+function httpErrorMessage(response: Response): string {
+  if (response.status === 429) return rateLimitedMessage(response.headers.get('Retry-After'));
+  if (response.status === 400 || response.status === 413) return CHAT_ERRORS.badRequest;
+  return CHAT_ERRORS.server;
+}
 
 /** An error whose message is already safe to show to the user. */
 class ChatError extends Error {}
@@ -142,6 +162,7 @@ export function useChat(
             // Failed replies are app messages, not conversation — keep them from the model.
             history: baseMessages
               .filter((m) => !m.error)
+              .slice(-MAX_HISTORY_MESSAGES)
               .map((m) => ({ role: m.role, content: m.content })),
             cart: toChatCart(cartItems),
           }),
@@ -151,7 +172,7 @@ export function useChat(
       }
 
       if (!response.ok || !response.body) {
-        throw new ChatError(response.status === 400 ? CHAT_ERRORS.badRequest : CHAT_ERRORS.server);
+        throw new ChatError(httpErrorMessage(response));
       }
 
       setMessages((prev) => [

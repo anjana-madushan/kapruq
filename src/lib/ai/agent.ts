@@ -5,7 +5,8 @@ import { callTool } from '@/lib/mcp/client';
 import type { ChatRequest } from '@/types/api';
 import type { OrderSummary } from '@/types/chat';
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+// The SDK default timeout is 10 minutes; a chat turn should fail fast instead.
+const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 60_000 });
 const MODEL = process.env.OPENAI_MODEL ?? 'gpt-4o-mini';
 
 // ---------------------------------------------------------------------------

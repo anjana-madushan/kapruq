@@ -1,5 +1,8 @@
 const MCP_URL = 'https://mcp.kapruka.com/mcp';
 
+/** Per-request limit; a timed-out tool call is reported to the model like any tool error. */
+const MCP_TIMEOUT_MS = 30_000;
+
 let _sessionId: string | null = null;
 
 async function parseSse(response: Response): Promise<unknown> {
@@ -37,6 +40,7 @@ async function ensureSession(): Promise<string> {
         clientInfo: { name: 'kapruq', version: '1.0.0' },
       },
     }),
+    signal: AbortSignal.timeout(MCP_TIMEOUT_MS),
   });
 
   if (!res.ok) throw new Error(`MCP init failed: ${res.status}`);
@@ -46,7 +50,11 @@ async function ensureSession(): Promise<string> {
   return _sessionId;
 }
 
-export async function callTool(name: string, args: Record<string, unknown>): Promise<string> {
+export async function callTool(
+  name: string,
+  args: Record<string, unknown>,
+  isRetry = false
+): Promise<string> {
   const sessionId = await ensureSession();
 
   const res = await fetch(MCP_URL, {
@@ -62,12 +70,14 @@ export async function callTool(name: string, args: Record<string, unknown>): Pro
       method: 'tools/call',
       params: { name, arguments: args },
     }),
+    signal: AbortSignal.timeout(MCP_TIMEOUT_MS),
   });
 
-  // Session expired — reinitialise once and retry
+  // Session expired — reinitialise and retry, but only once (no infinite recursion).
   if (res.status === 404 || res.status === 401) {
     _sessionId = null;
-    return callTool(name, args);
+    if (isRetry) throw new Error(`MCP session rejected (${res.status})`);
+    return callTool(name, args, true);
   }
 
   const result = (await parseSse(res)) as {
