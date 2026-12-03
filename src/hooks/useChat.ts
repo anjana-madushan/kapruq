@@ -5,6 +5,31 @@ import type { Message, OrderSummary } from '@/types/chat';
 import type { Product, ProductCategory } from '@/types/product';
 import type { CartItem } from '@/types/cart';
 import type { ChatCartItem } from '@/types/api';
+import { usePersistentState } from './usePersistentState';
+
+/** Most recent messages kept in storage (the whole history is sent to the model each turn). */
+const MAX_STORED_MESSAGES = 50;
+
+/** Rebuilds stored messages, turning ISO timestamp strings back into Dates. */
+function reviveMessages(stored: unknown): Message[] | undefined {
+  if (!Array.isArray(stored)) return undefined;
+  return stored
+    .filter(
+      (m) =>
+        typeof m?.id === 'string' &&
+        (m.role === 'user' || m.role === 'assistant') &&
+        typeof m.content === 'string'
+    )
+    .map((m) => ({ ...m, timestamp: new Date(m.timestamp) }) as Message)
+    .filter((m) => !Number.isNaN(m.timestamp.getTime()));
+}
+
+/** Drops empty assistant placeholders and keeps only the latest messages. */
+function serializeMessages(messages: Message[]): Message[] {
+  return messages
+    .filter((m) => m.role === 'user' || m.content || m.order)
+    .slice(-MAX_STORED_MESSAGES);
+}
 
 // Minimal shape that need from the MCP search result items
 interface RawProduct {
@@ -53,7 +78,10 @@ export function useChat(
   onProducts?: (products: Product[]) => void,
   cartItems: CartItem[] = []
 ) {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = usePersistentState<Message[]>('messages', [], {
+    revive: reviveMessages,
+    serialize: serializeMessages,
+  });
   const [isLoading, setIsLoading] = useState(false);
   // What the agent is doing right now (e.g. "Checking delivery to Kandy…"); null when idle.
   const [agentStatus, setAgentStatus] = useState<string | null>(null);
@@ -151,7 +179,9 @@ export function useChat(
       setIsLoading(false);
       setAgentStatus(null);
     }
-  }, [messages, sessionId, onProducts, cartItems]);
+  }, [messages, sessionId, onProducts, cartItems, setMessages]);
 
-  return { messages, isLoading, agentStatus, sendMessage };
+  const clearMessages = useCallback(() => setMessages([]), [setMessages]);
+
+  return { messages, isLoading, agentStatus, sendMessage, clearMessages };
 }

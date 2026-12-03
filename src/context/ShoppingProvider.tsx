@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ShoppingContext } from './ShoppingContext';
 import { useChat } from '@/hooks/useChat';
 import { useCart } from '@/hooks/useCart';
@@ -11,10 +11,19 @@ export function ShoppingProvider({ children }: { children: React.ReactNode }) {
   const { session } = useSession();
   const sessionId = session?.id ?? '';
 
-  const { products, isSearching, setProducts } = useProducts();
+  const { products, isSearching, setProducts, clearProducts } = useProducts();
   const { cart, addToCart, removeFromCart, updateQuantity, clearCart } = useCart();
-  const { messages, isLoading, agentStatus, sendMessage } = useChat(sessionId, setProducts, cart.items);
+  const { messages, isLoading, agentStatus, sendMessage, clearMessages } = useChat(
+    sessionId,
+    setProducts,
+    cart.items
+  );
   const [isCartOpen, setCartOpen] = useState(false);
+
+  const startNewChat = useCallback(() => {
+    clearMessages();
+    clearProducts();
+  }, [clearMessages, clearProducts]);
 
   return (
     <ShoppingContext.Provider
@@ -24,6 +33,7 @@ export function ShoppingProvider({ children }: { children: React.ReactNode }) {
         isLoading,
         agentStatus,
         sendMessage,
+        startNewChat,
         products,
         isSearching,
         setProducts,
