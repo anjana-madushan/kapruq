@@ -7,7 +7,8 @@ import type { OrderSummary } from '@/types/chat';
 
 // The SDK default timeout is 10 minutes; a chat turn should fail fast instead.
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 60_000 });
-const MODEL = process.env.OPENAI_MODEL ?? 'gpt-4o-mini';
+// `||` (not `??`) so an empty OPENAI_MODEL= in .env falls back to the default.
+const MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
 
 // ---------------------------------------------------------------------------
 // Tool definitions — OpenAI reads these descriptions to decide when to call
