@@ -109,10 +109,10 @@ src/
 │   ├── api/chat/route.ts     # The only API endpoint: limits, validation, streams the agent
 │   └── chat/page.tsx         # The app page (/ redirects here)
 ├── components/
-│   ├── chat/                 # Chat panel, messages, input, order/payment card
+│   ├── chat/                 # Chat panel, messages, input, category cards/chips, payment card
 │   ├── cart/                 # Cart drawer, items, checkout button
 │   ├── products/             # Product strip
-│   └── layout/               # App shell, top bar, sidebar
+│   └── layout/               # App shell, top bar
 ├── context/                  # ShoppingProvider — shared app state
 ├── hooks/                    # useChat (streaming), useCart, useProducts, useSession, usePersistentState
 ├── lib/

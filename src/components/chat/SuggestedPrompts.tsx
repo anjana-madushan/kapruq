@@ -14,7 +14,7 @@ interface SuggestedPromptsProps {
 
 export default function SuggestedPrompts({ onSelect }: SuggestedPromptsProps) {
   return (
-    <div className="flex flex-wrap justify-center gap-2 px-4 pb-4">
+    <div className="flex max-w-xl flex-wrap justify-center gap-2">
       {SUGGESTIONS.map((s) => (
         <button
           key={s}

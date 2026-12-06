@@ -36,7 +36,7 @@ export default function ChatInput({ onSend, isLoading }: ChatInputProps) {
   };
 
   return (
-    <div className="flex items-end gap-2 border-t border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950">
+    <div className="flex items-end gap-2 p-3">
       <textarea
         ref={textareaRef}
         rows={1}
