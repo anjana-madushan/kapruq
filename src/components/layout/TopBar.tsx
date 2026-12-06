@@ -1,6 +1,7 @@
 'use client';
 
-import { MessageSquarePlus, ShoppingCart, Sparkles } from 'lucide-react';
+import Image from 'next/image';
+import { MessageSquarePlus, ShoppingCart } from 'lucide-react';
 import { useShoppingContext } from '@/context/ShoppingContext';
 
 export default function TopBar() {
@@ -11,7 +12,8 @@ export default function TopBar() {
   return (
     <header className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-200 bg-white px-4 dark:border-zinc-800 dark:bg-zinc-950">
       <div className="flex items-center gap-2">
-        <Sparkles className="h-5 w-5 text-emerald-500" />
+        {/* Decorative: the "KapruQ" text next to it already names the app. */}
+        <Image src="/android-chrome-192x192.png" alt="" width={28} height={28} priority className="rounded-md" />
         <span className="text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
           KapruQ
         </span>

@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { Loader2, Sparkles } from 'lucide-react';
+import Image from 'next/image';
+import { Loader2 } from 'lucide-react';
 import { useShoppingContext } from '@/context/ShoppingContext';
 import MessageBubble from './MessageBubble';
 import ChatInput from './ChatInput';
@@ -30,9 +31,13 @@ export default function ChatPanel() {
           // min-h-full (not h-full) so the welcome content scrolls instead of clipping on short screens.
           <div className="flex min-h-full flex-col items-center justify-center gap-6 py-6 text-center">
             <div className="flex flex-col items-center gap-2">
-              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500 text-white shadow-sm">
-                <Sparkles className="h-6 w-6" aria-hidden />
-              </span>
+              <Image
+                src="/android-chrome-192x192.png"
+                alt=""
+                width={56}
+                height={56}
+                className="rounded-2xl shadow-sm"
+              />
               <h1 className="text-lg font-semibold text-zinc-800 dark:text-zinc-100">
                 Hi! I&apos;m KapruQ.
               </h1>
