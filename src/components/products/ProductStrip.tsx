@@ -11,6 +11,16 @@ export default function ProductStrip() {
   const { products, addToCart } = useShoppingContext();
   const [offset, setOffset] = useState(0);
 
+  // New results from a new reply start a fresh list (different first product), so jump
+  // back to the first page. Merging another search into the same reply keeps the first
+  // product, so the user's position is kept. (React's "adjust state on prop change" pattern.)
+  const firstId = products[0]?.id;
+  const [prevFirstId, setPrevFirstId] = useState(firstId);
+  if (firstId !== prevFirstId) {
+    setPrevFirstId(firstId);
+    setOffset(0);
+  }
+
   if (products.length === 0) return null;
 
   const canPrev = offset > 0;

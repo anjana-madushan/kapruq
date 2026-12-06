@@ -95,6 +95,27 @@ function toProduct(raw: RawProduct): Product {
   };
 }
 
+/**
+ * Merges several result lists by taking turns (a1, b1, a2, b2, …) so every search is
+ * visible on the strip's first page, and drops products that appear more than once.
+ */
+function interleaveUnique(groups: Product[][]): Product[] {
+  const seen = new Set<string>();
+  const merged: Product[] = [];
+  const longest = Math.max(0, ...groups.map((g) => g.length));
+
+  for (let i = 0; i < longest; i++) {
+    for (const group of groups) {
+      const product = group[i];
+      if (product && !seen.has(product.id)) {
+        seen.add(product.id);
+        merged.push(product);
+      }
+    }
+  }
+  return merged;
+}
+
 function toChatCart(items: CartItem[]): ChatCartItem[] {
   return items.map(({ product, quantity }) => ({
     product_id: product.id,
@@ -135,6 +156,9 @@ export function useChat(
     setIsLoading(true);
 
     const assistantId = crypto.randomUUID();
+    // Every search in this reply (e.g. "cakes" and "toys") contributes a group; the strip
+    // shows all of them combined. The first search of a new reply replaces old results.
+    const productGroups: Product[][] = [];
     let receivedReply = false; // any text or order arrived
 
     // Marks the assistant reply as failed, creating it if it doesn't exist yet.
@@ -230,7 +254,8 @@ export function useChat(
                 )
               );
             } else if (parsed.type === 'products' && parsed.items?.length) {
-              onProducts?.(parsed.items.map(toProduct));
+              productGroups.push(parsed.items.map(toProduct));
+              onProducts?.(interleaveUnique(productGroups));
             } else if (parsed.type === 'order' && parsed.order) {
               const order = parsed.order;
               receivedReply = true;
