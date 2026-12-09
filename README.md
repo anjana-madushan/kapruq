@@ -10,7 +10,7 @@ Built for the **Kapruka Agent Challenge 2026**.
 
 ## Features
 
-- **Conversational shopping** — an AI agent searches Kapruka's live catalogue and recommends products; results appear as cards in a product strip you can add to cart from.
+- **Conversational shopping** — an AI agent searches Kapruka's live catalogue and recommends products; results appear as swipeable product cards right under the reply that found them, with one-tap *Add* (and *See similar* for out-of-stock items).
 - **Multi-step reasoning** — the agent chains tool calls in one reply (e.g. look up the city → check delivery → summarise), up to a safe limit.
 - **Conversational checkout** — click *Checkout* and the agent collects recipient and delivery details, verifies the city and delivery date, shows a summary, and **only places the order after you explicitly say "yes"**.
 - **Payment card** — a created order appears as a card with the totals, a live 60-minute countdown and a *Pay now* button; it switches to an "expired" state when the link runs out.
@@ -31,7 +31,7 @@ Chat UI ── message + history + cart ──►    rate limit · size cap · Z
                                              └─ ... until a final answer (max 5 rounds)
         ◄── server-sent events ───────
             text      → streamed reply
-            products  → product strip
+            products  → product cards in the chat
             status    → "Checking delivery…"
             order     → payment card
             error     → friendly error + retry
@@ -110,11 +110,11 @@ src/
 │   └── chat/page.tsx         # The app page (/ redirects here)
 ├── components/
 │   ├── chat/                 # Chat panel, messages, input, category cards/chips, payment card
-│   ├── cart/                 # Cart drawer, items, checkout button
-│   ├── products/             # Product strip
-│   └── layout/               # App shell, top bar
+│   ├── cart/                 # Cart sheet/drawer, items, checkout button, toast
+│   ├── products/             # Product cards, carousel, loading skeletons
+│   └── layout/               # App shell, top bar, offline banner
 ├── context/                  # ShoppingProvider — shared app state
-├── hooks/                    # useChat (streaming), useCart, useProducts, useSession, usePersistentState
+├── hooks/                    # useChat (streaming), useCart, useSession, usePersistentState, useOnlineStatus
 ├── lib/
 │   ├── ai/agent.ts           # Agent loop, tool definitions, SSE events
 │   ├── ai/prompts.ts         # System prompt (rules, checkout flow, today's date)

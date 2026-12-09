@@ -1,29 +1,39 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import { ShoppingContext } from './ShoppingContext';
+import { ShoppingContext, type CartToast } from './ShoppingContext';
 import { useChat } from '@/hooks/useChat';
 import { useCart } from '@/hooks/useCart';
-import { useProducts } from '@/hooks/useProducts';
 import { useSession } from '@/hooks/useSession';
+import type { Product } from '@/types/product';
 
 export function ShoppingProvider({ children }: { children: React.ReactNode }) {
   const { session } = useSession();
   const sessionId = session?.id ?? '';
 
-  const { products, setProducts, clearProducts } = useProducts();
-  const { cart, addToCart, removeFromCart, updateQuantity, clearCart } = useCart();
-  const { messages, isLoading, agentStatus, sendMessage, retryLastMessage, clearMessages } = useChat(
-    sessionId,
-    setProducts,
-    cart.items
-  );
+  const { cart, addToCart: addItem, removeFromCart, updateQuantity, clearCart } = useCart();
+  const {
+    messages,
+    isLoading,
+    agentStatus,
+    agentSteps,
+    sendMessage,
+    retryLastMessage,
+    clearMessages,
+  } = useChat(sessionId, cart.items);
   const [isCartOpen, setCartOpen] = useState(false);
+  const [cartToast, setCartToast] = useState<CartToast | null>(null);
 
-  const startNewChat = useCallback(() => {
-    clearMessages();
-    clearProducts();
-  }, [clearMessages, clearProducts]);
+  // Adding from anywhere gives the same feedback: a short "Added to cart" toast.
+  const addToCart = useCallback(
+    (product: Product) => {
+      addItem(product);
+      setCartToast({ id: crypto.randomUUID(), productName: product.name });
+    },
+    [addItem]
+  );
+
+  const dismissCartToast = useCallback(() => setCartToast(null), []);
 
   return (
     <ShoppingContext.Provider
@@ -32,10 +42,11 @@ export function ShoppingProvider({ children }: { children: React.ReactNode }) {
         messages,
         isLoading,
         agentStatus,
+        agentSteps,
         sendMessage,
         retryLastMessage,
-        startNewChat,
-        products,
+        // Products live on the messages, so clearing the chat clears them too.
+        startNewChat: clearMessages,
         cart,
         addToCart,
         removeFromCart,
@@ -43,6 +54,8 @@ export function ShoppingProvider({ children }: { children: React.ReactNode }) {
         clearCart,
         isCartOpen,
         setCartOpen,
+        cartToast,
+        dismissCartToast,
       }}
     >
       {children}

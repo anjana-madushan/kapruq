@@ -11,7 +11,19 @@ import { MAX_HISTORY_MESSAGES } from '@/lib/chat-limits';
 /** Most recent messages kept in storage (the whole history is sent to the model each turn). */
 const MAX_STORED_MESSAGES = 50;
 
-/** Rebuilds stored messages, turning ISO timestamp strings back into Dates. */
+function isStoredProduct(p: unknown): p is Product {
+  const product = p as Product | null;
+  return (
+    typeof product?.id === 'string' &&
+    typeof product.name === 'string' &&
+    typeof product.price === 'number'
+  );
+}
+
+/**
+ * Rebuilds stored messages: turns ISO timestamp strings back into Dates and keeps only
+ * well-formed products, so a corrupted entry can't crash the product cards.
+ */
 function reviveMessages(stored: unknown): Message[] | undefined {
   if (!Array.isArray(stored)) return undefined;
   return stored
@@ -21,14 +33,21 @@ function reviveMessages(stored: unknown): Message[] | undefined {
         (m.role === 'user' || m.role === 'assistant') &&
         typeof m.content === 'string'
     )
-    .map((m) => ({ ...m, timestamp: new Date(m.timestamp) }) as Message)
+    .map((m) => {
+      const products = Array.isArray(m.products) ? m.products.filter(isStoredProduct) : [];
+      return {
+        ...m,
+        timestamp: new Date(m.timestamp),
+        products: products.length ? products : undefined,
+      } as Message;
+    })
     .filter((m) => !Number.isNaN(m.timestamp.getTime()));
 }
 
 /** Drops empty assistant placeholders and keeps only the latest messages. */
 function serializeMessages(messages: Message[]): Message[] {
   return messages
-    .filter((m) => m.role === 'user' || m.content || m.order || m.error)
+    .filter((m) => m.role === 'user' || m.content || m.order || m.error || m.products?.length)
     .slice(-MAX_STORED_MESSAGES);
 }
 
@@ -97,7 +116,7 @@ function toProduct(raw: RawProduct): Product {
 
 /**
  * Merges several result lists by taking turns (a1, b1, a2, b2, …) so every search is
- * visible on the strip's first page, and drops products that appear more than once.
+ * visible in the first few cards, and drops products that appear more than once.
  */
 function interleaveUnique(groups: Product[][]): Product[] {
   const seen = new Set<string>();
@@ -125,19 +144,16 @@ function toChatCart(items: CartItem[]): ChatCartItem[] {
   }));
 }
 
-export function useChat(
-  sessionId: string,
-  onProducts?: (products: Product[]) => void,
-  cartItems: CartItem[] = []
-) {
+export function useChat(sessionId: string, cartItems: CartItem[] = []) {
   const [messages, setMessages] = usePersistentState<Message[]>('messages', [], {
     revive: reviveMessages,
     serialize: serializeMessages,
   });
   // True for the whole request — until the stream ends, not just until the first text.
   const [isLoading, setIsLoading] = useState(false);
-  // What the agent is doing right now (e.g. "Checking delivery to Kandy…"); null when idle.
-  const [agentStatus, setAgentStatus] = useState<string | null>(null);
+  // Progress steps of the current agent round (e.g. "🔍 Searching…", "💭 Reviewing results…").
+  // The last one is what the agent is doing right now; empty when idle or while it's talking.
+  const [agentSteps, setAgentSteps] = useState<string[]>([]);
   // Synchronous guard against overlapping requests (state updates are async).
   const inFlightRef = useRef(false);
 
@@ -156,8 +172,8 @@ export function useChat(
     setIsLoading(true);
 
     const assistantId = crypto.randomUUID();
-    // Every search in this reply (e.g. "cakes" and "toys") contributes a group; the strip
-    // shows all of them combined. The first search of a new reply replaces old results.
+    // Every search in this reply (e.g. "cakes" and "toys") contributes a group; the reply
+    // shows all of them combined, attached to this assistant message.
     const productGroups: Product[][] = [];
     let receivedReply = false; // any text or order arrived
 
@@ -239,12 +255,13 @@ export function useChat(
 
             if (parsed.type === 'error') {
               failReply(parsed.message || CHAT_ERRORS.server);
-              setAgentStatus(null);
+              setAgentSteps([]);
               receivedReply = true; // the failure is already shown; don't add a second one
             } else if (parsed.type === 'status' && parsed.content) {
-              setAgentStatus(parsed.content);
+              const step = parsed.content;
+              setAgentSteps((prev) => (prev.at(-1) === step ? prev : [...prev, step]));
             } else if (parsed.type === 'text' && parsed.content) {
-              setAgentStatus(null); // the model is talking again — progress label no longer applies
+              setAgentSteps([]); // the model is talking again — the progress steps are done
               receivedReply = true;
               setMessages((prev) =>
                 prev.map((m) =>
@@ -255,7 +272,10 @@ export function useChat(
               );
             } else if (parsed.type === 'products' && parsed.items?.length) {
               productGroups.push(parsed.items.map(toProduct));
-              onProducts?.(interleaveUnique(productGroups));
+              const products = interleaveUnique(productGroups);
+              setMessages((prev) =>
+                prev.map((m) => (m.id === assistantId ? { ...m, products } : m))
+              );
             } else if (parsed.type === 'order' && parsed.order) {
               const order = parsed.order;
               receivedReply = true;
@@ -276,9 +296,9 @@ export function useChat(
     } finally {
       inFlightRef.current = false;
       setIsLoading(false);
-      setAgentStatus(null);
+      setAgentSteps([]);
     }
-  }, [sessionId, onProducts, cartItems, setMessages]);
+  }, [sessionId, cartItems, setMessages]);
 
   const sendMessage = useCallback(
     (content: string) => send(content, messages),
@@ -296,5 +316,15 @@ export function useChat(
 
   const clearMessages = useCallback(() => setMessages([]), [setMessages]);
 
-  return { messages, isLoading, agentStatus, sendMessage, retryLastMessage, clearMessages };
+  const agentStatus = agentSteps.at(-1) ?? null;
+
+  return {
+    messages,
+    isLoading,
+    agentStatus,
+    agentSteps,
+    sendMessage,
+    retryLastMessage,
+    clearMessages,
+  };
 }

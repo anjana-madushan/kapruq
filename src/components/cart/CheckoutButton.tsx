@@ -21,12 +21,12 @@ export default function CheckoutButton() {
     <button
       onClick={handleCheckout}
       disabled={isDisabled}
-      className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-40"
+      className="focus-ring flex h-12 w-full items-center justify-center gap-2 rounded-full bg-emerald-700 font-semibold text-white transition-colors hover:bg-emerald-800 disabled:opacity-50"
     >
       {isLoading ? (
-        <Loader2 className="h-4 w-4 animate-spin" />
+        <Loader2 className="size-4 animate-spin" aria-hidden />
       ) : (
-        <CreditCard className="h-4 w-4" />
+        <CreditCard className="size-4" aria-hidden />
       )}
       {`Checkout · LKR ${cart.total.toLocaleString()}`}
     </button>

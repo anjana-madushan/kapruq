@@ -3,6 +3,7 @@ import { RotateCcw, TriangleAlert } from 'lucide-react';
 import type { Message } from '@/types/chat';
 import AssistantAvatar from './AssistantAvatar';
 import OrderCard from './OrderCard';
+import ProductCarousel from '@/components/products/ProductCarousel';
 
 interface MessageBubbleProps {
   message: Message;
@@ -81,7 +82,9 @@ export default function MessageBubble({ message, onRetry }: MessageBubbleProps) 
   }
 
   // An assistant reply that hasn't produced anything yet is represented by the status bubble.
-  if (!message.content && !message.order && !message.error) return null;
+  if (!message.content && !message.order && !message.error && !message.products?.length) {
+    return null;
+  }
 
   return (
     <div className="flex animate-msg-in gap-2.5">
@@ -91,6 +94,9 @@ export default function MessageBubble({ message, onRetry }: MessageBubbleProps) 
           <div className="w-fit max-w-full break-words rounded-2xl rounded-tl-md bg-zinc-100 px-3.5 py-2.5 text-sm leading-relaxed text-zinc-800 sm:max-w-[85%] dark:bg-zinc-800 dark:text-zinc-100">
             <ReactMarkdown components={MARKDOWN}>{message.content}</ReactMarkdown>
           </div>
+        )}
+        {message.products && message.products.length > 0 && (
+          <ProductCarousel products={message.products} />
         )}
         {message.order && <OrderCard order={message.order} />}
         {message.error && <ErrorNotice text={message.error} onRetry={onRetry} />}

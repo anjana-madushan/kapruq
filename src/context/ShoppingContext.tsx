@@ -5,19 +5,25 @@ import type { Message } from '@/types/chat';
 import type { Product } from '@/types/product';
 import type { Cart } from '@/types/cart';
 
+/** Feedback shown after adding to the cart; `id` makes each add a new toast. */
+export interface CartToast {
+  id: string;
+  productName: string;
+}
+
 export interface ShoppingContextValue {
   sessionId: string;
 
   messages: Message[];
   isLoading: boolean;
   agentStatus: string | null;
+  /** Progress steps of the current agent round; the last one is happening now. */
+  agentSteps: string[];
   sendMessage: (content: string) => Promise<void>;
   /** Re-sends the latest user message after a failed reply. */
   retryLastMessage: () => void;
-  /** Clears the conversation and product strip; the cart is kept. */
+  /** Clears the conversation (and the products shown in it); the cart is kept. */
   startNewChat: () => void;
-
-  products: Product[];
 
   cart: Cart;
   addToCart: (product: Product) => void;
@@ -27,6 +33,9 @@ export interface ShoppingContextValue {
 
   isCartOpen: boolean;
   setCartOpen: (open: boolean) => void;
+
+  cartToast: CartToast | null;
+  dismissCartToast: () => void;
 }
 
 export const ShoppingContext = createContext<ShoppingContextValue | null>(null);

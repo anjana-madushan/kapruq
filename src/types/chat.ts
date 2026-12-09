@@ -1,3 +1,5 @@
+import type { Product } from './product';
+
 export type MessageRole = 'user' | 'assistant';
 
 export interface OrderSummary {
@@ -17,6 +19,8 @@ export interface Message {
   content: string;
   timestamp: Date;
   order?: OrderSummary;
+  /** Products found by this reply's searches, shown as cards under the message. */
+  products?: Product[];
   /** Set when the reply failed: a user-facing reason. Error replies are never sent to the model. */
   error?: string;
 }

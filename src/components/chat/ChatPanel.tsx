@@ -9,18 +9,21 @@ import StatusBubble from './StatusBubble';
 import WelcomeScreen from './WelcomeScreen';
 
 export default function ChatPanel() {
-  const { messages, isLoading, agentStatus, sendMessage, retryLastMessage } = useShoppingContext();
+  const { messages, isLoading, agentSteps, sendMessage, retryLastMessage } = useShoppingContext();
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages, agentStatus]);
+  }, [messages, agentSteps]);
 
   const isEmpty = messages.length === 0;
   const last = messages.at(-1);
   // isLoading now lasts the whole request, so "thinking" only shows until the reply starts.
-  const replyStarted = last?.role === 'assistant' && Boolean(last.content || last.order || last.error);
-  const indicator = agentStatus ?? (isLoading && !replyStarted ? 'KapruQ is thinking…' : null);
+  const replyStarted =
+    last?.role === 'assistant' &&
+    Boolean(last.content || last.order || last.error || last.products?.length);
+  const steps =
+    agentSteps.length > 0 ? agentSteps : isLoading && !replyStarted ? ['KapruQ is thinking…'] : [];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -38,7 +41,7 @@ export default function ChatPanel() {
                 onRetry={m === last && m.error && !isLoading ? retryLastMessage : undefined}
               />
             ))}
-            {indicator && <StatusBubble label={indicator} />}
+            {steps.length > 0 && <StatusBubble steps={steps} />}
             <div ref={bottomRef} />
           </div>
         )}
