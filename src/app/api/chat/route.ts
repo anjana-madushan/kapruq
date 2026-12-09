@@ -2,7 +2,11 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { runAgentStream } from '@/lib/ai/agent';
 import { checkRateLimit, getClientKey } from '@/lib/rate-limit';
-import { MAX_HISTORY_MESSAGES, MAX_MESSAGE_LENGTH } from '@/lib/chat-limits';
+import {
+  MAX_HISTORY_CONTENT_LENGTH,
+  MAX_HISTORY_MESSAGES,
+  MAX_MESSAGE_LENGTH,
+} from '@/lib/chat-limits';
 
 /**
  * Max seconds this route may run, including the streamed reply. A checkout can take
@@ -22,7 +26,7 @@ const ChatRequestSchema = z.object({
       z.object({
         role: z.enum(['user', 'assistant']),
         // Assistant replies can be longer than user messages, but still bounded.
-        content: z.string().max(8000),
+        content: z.string().max(MAX_HISTORY_CONTENT_LENGTH),
       })
     )
     .max(100)

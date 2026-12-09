@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { buildSystemPrompt } from './prompts';
 import { callTool } from '@/lib/mcp/client';
 import type { ChatRequest } from '@/types/api';
-import type { OrderSummary } from '@/types/chat';
+import type { OrderConfirmation, OrderSummary } from '@/types/chat';
 
 // The SDK default timeout is 10 minutes; a chat turn should fail fast instead.
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 60_000 });
@@ -174,6 +174,72 @@ const KAPRUKA_TOOLS: OpenAI.Chat.ChatCompletionTool[] = [
   },
 ];
 
+/** App tool (handled here, not by Kapruka): shows the order summary as a confirmation card. */
+const ORDER_SUMMARY_TOOL = 'show_order_summary';
+
+const APP_TOOLS: OpenAI.Chat.ChatCompletionTool[] = [
+  {
+    type: 'function',
+    function: {
+      name: ORDER_SUMMARY_TOOL,
+      description:
+        'Show the order summary to the user as a confirmation card with "Yes, place order" and "Edit details" buttons. ' +
+        'Call this before kapruka_create_order, once all details are collected and delivery is checked, and again whenever a detail changes. ' +
+        'The app calculates the totals.',
+      parameters: {
+        type: 'object',
+        properties: {
+          items: {
+            type: 'array',
+            description: 'The items to order, 1–30, from the Current cart',
+            items: {
+              type: 'object',
+              properties: {
+                product_id: { type: 'string' },
+                name: { type: 'string' },
+                quantity: { type: 'integer' },
+                unit_price: { type: 'number', description: 'LKR per item' },
+                icing_text: { type: 'string', description: 'Cake icing text only' },
+              },
+              required: ['product_id', 'name', 'quantity', 'unit_price'],
+              additionalProperties: false,
+            },
+          },
+          recipient: {
+            type: 'object',
+            properties: { name: { type: 'string' }, phone: { type: 'string' } },
+            required: ['name', 'phone'],
+            additionalProperties: false,
+          },
+          delivery: {
+            type: 'object',
+            properties: {
+              address: { type: 'string' },
+              city: { type: 'string', description: 'The confirmed Kapruka delivery city' },
+              date: { type: 'string', description: 'YYYY-MM-DD' },
+              instructions: { type: 'string' },
+            },
+            required: ['address', 'city', 'date'],
+            additionalProperties: false,
+          },
+          sender: {
+            type: 'object',
+            properties: { name: { type: 'string' }, anonymous: { type: 'boolean' } },
+            required: ['name'],
+            additionalProperties: false,
+          },
+          gift_message: { type: 'string', description: 'Up to 300 chars' },
+          delivery_fee: { type: 'number', description: 'LKR, from kapruka_check_delivery' },
+        },
+        required: ['items', 'recipient', 'delivery', 'sender', 'delivery_fee'],
+        additionalProperties: false,
+      },
+    },
+  },
+];
+
+const ALL_TOOLS = [...KAPRUKA_TOOLS, ...APP_TOOLS];
+
 // ---------------------------------------------------------------------------
 // Tool execution — calls MCP and returns result as string for OpenAI
 // ---------------------------------------------------------------------------
@@ -237,6 +303,10 @@ function sseOrder(encoder: TextEncoder, order: OrderSummary): Uint8Array {
   return encoder.encode(`data: ${JSON.stringify({ type: 'order', order })}\n\n`);
 }
 
+function sseConfirm(encoder: TextEncoder, confirmation: OrderConfirmation): Uint8Array {
+  return encoder.encode(`data: ${JSON.stringify({ type: 'confirm', confirmation })}\n\n`);
+}
+
 /** App-level failure (not model output): shown as an error bubble, never added to history. */
 function sseError(encoder: TextEncoder, message: string): Uint8Array {
   return encoder.encode(`data: ${JSON.stringify({ type: 'error', message })}\n\n`);
@@ -288,6 +358,111 @@ function toOrderSummary(rawResult: string): OrderSummary | null {
 }
 
 // ---------------------------------------------------------------------------
+// Order summary — validates show_order_summary arguments; totals are computed here
+// ---------------------------------------------------------------------------
+
+/** Optional text: models sometimes send null or "" for fields they don't use. */
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullish()
+    .transform((v) => v || undefined);
+
+const OrderSummaryArgsSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        product_id: z.string().trim().min(1),
+        name: z.string().trim().min(1).max(300),
+        quantity: z.number().int().min(1).max(99),
+        unit_price: z.number().nonnegative(),
+        icing_text: optionalText(100),
+      })
+    )
+    .min(1)
+    .max(30),
+  recipient: z.object({ name: z.string().trim().min(1), phone: z.string().trim().min(7) }),
+  delivery: z.object({
+    address: z.string().trim().min(1),
+    city: z.string().trim().min(1),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be YYYY-MM-DD'),
+    instructions: optionalText(500),
+  }),
+  sender: z.object({
+    name: z.string().trim().min(1),
+    anonymous: z.boolean().nullish().transform((v) => v ?? false),
+  }),
+  gift_message: optionalText(300),
+  delivery_fee: z.number().nonnegative(),
+});
+
+type OrderSummaryResult =
+  | { ok: true; confirmation: OrderConfirmation; toolResult: string }
+  | { ok: false; toolResult: string };
+
+/**
+ * Builds the confirmation card from the model's arguments. Prices of items in the user's
+ * cart come from the cart, and all totals are calculated here, so the card never shows
+ * the model's arithmetic.
+ */
+function buildOrderConfirmation(
+  args: Record<string, unknown>,
+  cart: ChatRequest['cart'] = []
+): OrderSummaryResult {
+  const parsed = OrderSummaryArgsSchema.safeParse(args);
+  if (!parsed.success) {
+    const issues = parsed.error.issues
+      .slice(0, 5)
+      .map((i) => `${i.path.join('.') || 'arguments'}: ${i.message}`)
+      .join('; ');
+    return {
+      ok: false,
+      toolResult: `Error: the summary was not shown (${issues}). Fix the arguments and call ${ORDER_SUMMARY_TOOL} again.`,
+    };
+  }
+
+  const a = parsed.data;
+  const cartPrices = new Map(cart.map((i) => [i.product_id, i.price]));
+  const items = a.items.map((i) => {
+    const unitPrice = cartPrices.get(i.product_id) ?? i.unit_price;
+    return {
+      productId: i.product_id,
+      name: i.name,
+      quantity: i.quantity,
+      unitPrice,
+      lineTotal: unitPrice * i.quantity,
+      icingText: i.icing_text,
+    };
+  });
+  const itemsTotal = items.reduce((sum, i) => sum + i.lineTotal, 0);
+
+  const confirmation: OrderConfirmation = {
+    items,
+    recipient: a.recipient,
+    delivery: a.delivery,
+    sender: a.sender,
+    giftMessage: a.gift_message,
+    currency: 'LKR',
+    itemsTotal,
+    deliveryFee: a.delivery_fee,
+    grandTotal: itemsTotal + a.delivery_fee,
+  };
+
+  return {
+    ok: true,
+    confirmation,
+    toolResult:
+      `The summary is now shown to the user as a card (items total LKR ${itemsTotal.toLocaleString()}, ` +
+      `delivery LKR ${a.delivery_fee.toLocaleString()}, total LKR ${confirmation.grandTotal.toLocaleString()}) ` +
+      'with "Yes, place order" and "Edit details" buttons. Reply with one short sentence asking the user to ' +
+      'confirm or change anything; do not repeat the details. Do not call kapruka_create_order until the user ' +
+      'explicitly says yes, and then use exactly these details.',
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Status labels — human-readable progress shown while tools run
 // ---------------------------------------------------------------------------
 
@@ -313,6 +488,8 @@ function describeToolCall(name: string, args: Record<string, unknown>): string {
       const city = str(args.city);
       return city ? `🚚 Checking delivery to ${city}…` : '🚚 Checking delivery…';
     }
+    case ORDER_SUMMARY_TOOL:
+      return '📝 Preparing your order summary…';
     case 'kapruka_create_order':
       return '🧾 Creating your order…';
     case 'kapruka_track_order': {
@@ -375,7 +552,7 @@ export function runAgentStream(request: ChatRequest): ReadableStream<Uint8Array>
         const stream = await openai.chat.completions.create({
           model: MODEL,
           messages,
-          tools: KAPRUKA_TOOLS,
+          tools: ALL_TOOLS,
           tool_choice: allowTools ? 'auto' : 'none',
           stream: true,
         });
@@ -434,12 +611,29 @@ export function runAgentStream(request: ChatRequest): ReadableStream<Uint8Array>
           );
           controller.enqueue(sseStatus(encoder, [...new Set(labels)].join(' · ')));
 
+          // A summary and an order in the same round would skip the user's "yes".
+          const showsSummary = calls.some(({ tc }) => tc.function.name === ORDER_SUMMARY_TOOL);
+          let confirmation: OrderConfirmation | null = null;
+
           const toolResults = await Promise.all(
             calls.map(async ({ tc, parsed }) => {
-              const result = parsed.ok
-                ? await executeTool(tc.function.name, parsed.args)
-                : `Error: arguments for ${tc.function.name} were not valid (${parsed.error}). ` +
+              const name = tc.function.name;
+              let result: string;
+              if (!parsed.ok) {
+                result =
+                  `Error: arguments for ${name} were not valid (${parsed.error}). ` +
                   'Call the tool again with a valid JSON object.';
+              } else if (name === ORDER_SUMMARY_TOOL) {
+                const summary = buildOrderConfirmation(parsed.args, request.cart);
+                if (summary.ok) confirmation = summary.confirmation;
+                result = summary.toolResult;
+              } else if (name === 'kapruka_create_order' && showsSummary) {
+                result =
+                  'Error: order not created. The user has not confirmed the summary yet — ' +
+                  'wait for their explicit yes.';
+              } else {
+                result = await executeTool(name, parsed.args);
+              }
               return { role: 'tool' as const, tool_call_id: tc.id, content: result };
             })
           );
@@ -456,6 +650,9 @@ export function runAgentStream(request: ChatRequest): ReadableStream<Uint8Array>
               // not JSON — skip
             }
           });
+
+          // Emit the confirmation card (the latest valid summary of this round)
+          if (confirmation) controller.enqueue(sseConfirm(encoder, confirmation));
 
           // Emit a payment card for any successfully created order
           toolCalls.forEach((tc, i) => {

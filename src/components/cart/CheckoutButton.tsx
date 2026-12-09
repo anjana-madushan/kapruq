@@ -3,7 +3,7 @@
 import { Loader2, CreditCard } from 'lucide-react';
 import { useShoppingContext } from '@/context/ShoppingContext';
 
-const CHECKOUT_MESSAGE = "I'd like to check out my cart.";
+export const CHECKOUT_MESSAGE = "I'd like to check out my cart.";
 
 export default function CheckoutButton() {
   const { cart, isLoading, sendMessage, setCartOpen } = useShoppingContext();

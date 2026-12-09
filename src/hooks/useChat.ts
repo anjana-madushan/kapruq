@@ -1,12 +1,13 @@
 'use client';
 
 import { useState, useCallback, useRef } from 'react';
-import type { Message, OrderSummary } from '@/types/chat';
+import type { Message, OrderConfirmation, OrderSummary } from '@/types/chat';
 import type { Product, ProductCategory } from '@/types/product';
 import type { CartItem } from '@/types/cart';
 import type { ChatCartItem } from '@/types/api';
 import { usePersistentState } from './usePersistentState';
-import { MAX_HISTORY_MESSAGES } from '@/lib/chat-limits';
+import { MAX_HISTORY_CONTENT_LENGTH, MAX_HISTORY_MESSAGES } from '@/lib/chat-limits';
+import { confirmationToText } from '@/lib/order-confirmation';
 
 /** Most recent messages kept in storage (the whole history is sent to the model each turn). */
 const MAX_STORED_MESSAGES = 50;
@@ -20,9 +21,21 @@ function isStoredProduct(p: unknown): p is Product {
   );
 }
 
+function isStoredConfirmation(c: unknown): c is OrderConfirmation {
+  const confirmation = c as OrderConfirmation | null;
+  return (
+    Array.isArray(confirmation?.items) &&
+    confirmation.items.every((i) => typeof i?.name === 'string' && typeof i.lineTotal === 'number') &&
+    typeof confirmation.recipient?.name === 'string' &&
+    typeof confirmation.delivery?.city === 'string' &&
+    typeof confirmation.sender?.name === 'string' &&
+    typeof confirmation.grandTotal === 'number'
+  );
+}
+
 /**
  * Rebuilds stored messages: turns ISO timestamp strings back into Dates and keeps only
- * well-formed products, so a corrupted entry can't crash the product cards.
+ * well-formed products and confirmations, so a corrupted entry can't crash the cards.
  */
 function reviveMessages(stored: unknown): Message[] | undefined {
   if (!Array.isArray(stored)) return undefined;
@@ -39,6 +52,7 @@ function reviveMessages(stored: unknown): Message[] | undefined {
         ...m,
         timestamp: new Date(m.timestamp),
         products: products.length ? products : undefined,
+        confirmation: isStoredConfirmation(m.confirmation) ? m.confirmation : undefined,
       } as Message;
     })
     .filter((m) => !Number.isNaN(m.timestamp.getTime()));
@@ -47,7 +61,15 @@ function reviveMessages(stored: unknown): Message[] | undefined {
 /** Drops empty assistant placeholders and keeps only the latest messages. */
 function serializeMessages(messages: Message[]): Message[] {
   return messages
-    .filter((m) => m.role === 'user' || m.content || m.order || m.error || m.products?.length)
+    .filter(
+      (m) =>
+        m.role === 'user' ||
+        m.content ||
+        m.order ||
+        m.confirmation ||
+        m.error ||
+        m.products?.length
+    )
     .slice(-MAX_STORED_MESSAGES);
 }
 
@@ -135,6 +157,17 @@ function interleaveUnique(groups: Product[][]): Product[] {
   return merged;
 }
 
+/**
+ * What the model sees of a past message. History is text only, so a confirmation card is
+ * added as text — otherwise the model wouldn't know what the user's "yes" refers to.
+ */
+function toHistoryContent(m: Message): string {
+  const text = m.confirmation
+    ? [m.content, confirmationToText(m.confirmation)].filter(Boolean).join('\n\n')
+    : m.content;
+  return text.slice(0, MAX_HISTORY_CONTENT_LENGTH);
+}
+
 function toChatCart(items: CartItem[]): ChatCartItem[] {
   return items.map(({ product, quantity }) => ({
     product_id: product.id,
@@ -203,7 +236,7 @@ export function useChat(sessionId: string, cartItems: CartItem[] = []) {
             history: baseMessages
               .filter((m) => !m.error)
               .slice(-MAX_HISTORY_MESSAGES)
-              .map((m) => ({ role: m.role, content: m.content })),
+              .map((m) => ({ role: m.role, content: toHistoryContent(m) })),
             cart: toChatCart(cartItems),
           }),
         });
@@ -251,6 +284,7 @@ export function useChat(sessionId: string, cartItems: CartItem[] = []) {
               message?: string;
               items?: RawProduct[];
               order?: OrderSummary;
+              confirmation?: OrderConfirmation;
             };
 
             if (parsed.type === 'error') {
@@ -275,6 +309,12 @@ export function useChat(sessionId: string, cartItems: CartItem[] = []) {
               const products = interleaveUnique(productGroups);
               setMessages((prev) =>
                 prev.map((m) => (m.id === assistantId ? { ...m, products } : m))
+              );
+            } else if (parsed.type === 'confirm' && parsed.confirmation) {
+              const confirmation = parsed.confirmation;
+              receivedReply = true;
+              setMessages((prev) =>
+                prev.map((m) => (m.id === assistantId ? { ...m, confirmation } : m))
               );
             } else if (parsed.type === 'order' && parsed.order) {
               const order = parsed.order;

@@ -12,7 +12,7 @@ Built for the **Kapruka Agent Challenge 2026**.
 
 - **Conversational shopping** — an AI agent searches Kapruka's live catalogue and recommends products; results appear as swipeable product cards right under the reply that found them, with one-tap *Add* (and *See similar* for out-of-stock items).
 - **Multi-step reasoning** — the agent chains tool calls in one reply (e.g. look up the city → check delivery → summarise), up to a safe limit.
-- **Conversational checkout** — click *Checkout* and the agent collects recipient and delivery details, verifies the city and delivery date, shows a summary, and **only places the order after you explicitly say "yes"**.
+- **Conversational checkout** — click *Checkout* and the agent collects recipient and delivery details, verifies the city and delivery date, shows an **order confirmation card** (items, recipient, address, date, totals) with *Yes, place order* / *Edit details* buttons, and **only places the order after you explicitly say "yes"**.
 - **Payment card** — a created order appears as a card with the totals, a live 60-minute countdown and a *Pay now* button; it switches to an "expired" state when the link runs out.
 - **Live progress** — while the agent works you see what it's doing (*"🚚 Checking delivery to Kandy…"*), not a frozen screen.
 - **Typo-tolerant cities** — misspelled cities (*"kandi"*, *"colmbo"*) are corrected and retried before asking you.
@@ -33,6 +33,7 @@ Chat UI ── message + history + cart ──►    rate limit · size cap · Z
             text      → streamed reply
             products  → product cards in the chat
             status    → "Checking delivery…"
+            confirm   → order confirmation card
             order     → payment card
             error     → friendly error + retry
 ```
@@ -54,9 +55,11 @@ Chat UI ── message + history + cart ──►    rate limit · size cap · Z
 | `kapruka_create_order` | Create a guest-checkout order and return a payment link (expires in 60 min) |
 | `kapruka_track_order` | Track an order by the number from the confirmation email |
 
+Plus one **app tool**, handled by KapruQ itself: `show_order_summary` shows the order details as a confirmation card before ordering. The server validates its arguments and calculates the totals (using cart prices), so the card never relies on the model's arithmetic.
+
 ## Safety and reliability
 
-- **Human confirmation before ordering** — the agent must show a summary and receive an explicit "yes" before calling `kapruka_create_order`.
+- **Human confirmation before ordering** — the agent must show the order confirmation card and receive an explicit "yes" before calling `kapruka_create_order`. A summary and an order in the same agent round are rejected by the server.
 - **Orders are only real once paid** — creating an order returns a payment link; nothing is charged or delivered unless the link is opened and paid.
 - **Validated input** — requests to `/api/chat` are checked with Zod (message length, history size, cart limits) and capped at 64 KB.
 - **Validated output** — order results are validated before the payment card is shown; payment links must be `https://`.
@@ -109,7 +112,7 @@ src/
 │   ├── api/chat/route.ts     # The only API endpoint: limits, validation, streams the agent
 │   └── chat/page.tsx         # The app page (/ redirects here)
 ├── components/
-│   ├── chat/                 # Chat panel, messages, input, category cards/chips, payment card
+│   ├── chat/                 # Chat panel, messages, input, category cards, quick replies, confirmation + payment cards
 │   ├── cart/                 # Cart sheet/drawer, items, checkout button, toast
 │   ├── products/             # Product cards, carousel, loading skeletons
 │   └── layout/               # App shell, top bar, offline banner

@@ -3,12 +3,15 @@ import { RotateCcw, TriangleAlert } from 'lucide-react';
 import type { Message } from '@/types/chat';
 import AssistantAvatar from './AssistantAvatar';
 import OrderCard from './OrderCard';
+import OrderConfirmCard from './OrderConfirmCard';
 import ProductCarousel from '@/components/products/ProductCarousel';
 
 interface MessageBubbleProps {
   message: Message;
   /** Shown as a "Try again" button on a failed reply. */
   onRetry?: () => void;
+  /** Whether this reply's order summary can still be confirmed (latest reply, agent idle). */
+  canConfirm?: boolean;
 }
 
 const MARKDOWN: Components = {
@@ -69,7 +72,7 @@ function ErrorNotice({ text, onRetry }: { text: string; onRetry?: () => void }) 
   );
 }
 
-export default function MessageBubble({ message, onRetry }: MessageBubbleProps) {
+export default function MessageBubble({ message, onRetry, canConfirm = false }: MessageBubbleProps) {
   if (message.role === 'user') {
     return (
       <div className="flex animate-msg-in flex-col items-end gap-1">
@@ -82,7 +85,13 @@ export default function MessageBubble({ message, onRetry }: MessageBubbleProps) 
   }
 
   // An assistant reply that hasn't produced anything yet is represented by the status bubble.
-  if (!message.content && !message.order && !message.error && !message.products?.length) {
+  if (
+    !message.content &&
+    !message.order &&
+    !message.confirmation &&
+    !message.error &&
+    !message.products?.length
+  ) {
     return null;
   }
 
@@ -97,6 +106,13 @@ export default function MessageBubble({ message, onRetry }: MessageBubbleProps) 
         )}
         {message.products && message.products.length > 0 && (
           <ProductCarousel products={message.products} />
+        )}
+        {message.confirmation && (
+          <OrderConfirmCard
+            confirmation={message.confirmation}
+            // Once the order exists, its summary is history.
+            actionable={canConfirm && !message.order}
+          />
         )}
         {message.order && <OrderCard order={message.order} />}
         {message.error && <ErrorNotice text={message.error} onRetry={onRetry} />}
