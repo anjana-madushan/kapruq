@@ -1,12 +1,17 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Clock, CreditCard, Receipt } from 'lucide-react';
+import { Check, Clock, ExternalLink, Lock } from 'lucide-react';
 import type { OrderSummary } from '@/types/chat';
 
 interface OrderCardProps {
   order: OrderSummary;
 }
+
+/** Kapruka payment links are valid for 60 minutes; the progress bar counts down over that. */
+const LINK_LIFETIME_MS = 60 * 60_000;
+/** Under 5 minutes left, the countdown turns red. */
+const URGENT_MS = 5 * 60_000;
 
 function formatMoney(currency: string, amount: number): string {
   return `${currency} ${amount.toLocaleString()}`;
@@ -39,52 +44,94 @@ export default function OrderCard({ order }: OrderCardProps) {
     ['Delivery', order.deliveryFee],
     ...(order.addonsTotal > 0 ? [['Add-ons', order.addonsTotal] as [string, number]] : []),
   ];
+  const progress = Math.max(0, Math.min(100, (remainingMs / LINK_LIFETIME_MS) * 100));
+  const isUrgent = !isExpired && remainingMs < URGENT_MS;
 
   return (
-    <div className="w-72 max-w-full rounded-2xl border border-emerald-200 bg-white p-4 text-sm shadow-sm dark:border-emerald-900 dark:bg-zinc-900">
-      <div className="mb-3 flex items-center gap-2">
-        <Receipt className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-        <span className="font-semibold text-zinc-800 dark:text-zinc-100">Order ready</span>
-        <span className="ml-auto truncate text-xs text-zinc-400">Ref {order.orderRef}</span>
+    <section
+      aria-label={`Order ${order.orderRef}`}
+      className="w-full max-w-sm overflow-hidden rounded-2xl border border-emerald-200 bg-white text-sm shadow-sm dark:border-emerald-900/60 dark:bg-zinc-900"
+    >
+      <div className="flex items-center gap-3 bg-emerald-50 px-4 py-3.5 dark:bg-emerald-500/10">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white">
+          <Check className="size-5" strokeWidth={3} aria-hidden />
+        </span>
+        <div className="min-w-0">
+          <h3 className="font-semibold text-emerald-900 dark:text-emerald-100">Order ready</h3>
+          <p className="truncate text-xs text-emerald-800 dark:text-emerald-300">Ref {order.orderRef}</p>
+        </div>
       </div>
 
-      <dl className="space-y-1 text-zinc-600 dark:text-zinc-300">
-        {rows.map(([label, amount]) => (
-          <div key={label} className="flex justify-between">
-            <dt>{label}</dt>
-            <dd>{formatMoney(order.currency, amount)}</dd>
-          </div>
-        ))}
-        <div className="mt-2 flex justify-between border-t border-zinc-200 pt-2 font-semibold text-zinc-800 dark:border-zinc-700 dark:text-zinc-100">
-          <dt>Total</dt>
-          <dd>{formatMoney(order.currency, order.grandTotal)}</dd>
-        </div>
-      </dl>
-
-      {isExpired ? (
-        <p className="mt-4 rounded-xl bg-zinc-100 px-3 py-2.5 text-center text-xs text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
-          Payment link expired — ask KapruQ to create a new one.
-        </p>
-      ) : (
-        <div className="mt-4 flex items-center gap-3">
-          <a
-            href={order.checkoutUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 font-semibold text-white transition-colors hover:bg-emerald-700"
-          >
-            <CreditCard className="h-4 w-4" />
-            Pay now
-          </a>
-          <span
-            className="flex items-center gap-1 text-xs tabular-nums text-zinc-500 dark:text-zinc-400"
-            aria-label={`Payment link expires in ${formatRemaining(remainingMs)}`}
-          >
-            <Clock className="h-3.5 w-3.5" />
-            {formatRemaining(remainingMs)}
+      <div className="px-4 pt-3">
+        <dl className="space-y-1 text-zinc-600 dark:text-zinc-400">
+          {rows.map(([label, amount]) => (
+            <div key={label} className="flex justify-between">
+              <dt>{label}</dt>
+              <dd className="tabular-nums">{formatMoney(order.currency, amount)}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="mt-2 flex items-baseline justify-between border-t border-dashed border-zinc-200 pt-2.5 dark:border-zinc-700">
+          <span className="font-semibold text-zinc-800 dark:text-zinc-100">Total</span>
+          <span className="text-2xl font-bold tabular-nums text-zinc-900 dark:text-zinc-50">
+            {formatMoney(order.currency, order.grandTotal)}
           </span>
         </div>
-      )}
-    </div>
+      </div>
+
+      <div className="p-4">
+        {isExpired ? (
+          <p
+            role="status"
+            className="rounded-xl bg-zinc-100 px-3 py-2.5 text-[13px] text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+          >
+            Payment link expired — ask KapruQ to create a new one.
+          </p>
+        ) : (
+          <>
+            <a
+              href={order.checkoutUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="focus-ring flex h-12 items-center justify-center gap-2 rounded-full bg-emerald-700 text-base font-semibold text-white hover:bg-emerald-800"
+            >
+              <Lock className="size-4" aria-hidden />
+              Pay now
+              <ExternalLink className="size-[15px]" aria-hidden />
+              <span className="sr-only">(opens in a new tab)</span>
+            </a>
+
+            <div className="mt-3 flex items-center justify-between gap-2 text-xs">
+              <span
+                className={`inline-flex items-center gap-1.5 ${
+                  isUrgent ? 'font-medium text-red-700 dark:text-red-300' : 'text-zinc-600 dark:text-zinc-400'
+                }`}
+              >
+                <Clock className="size-[13px]" aria-hidden />
+                Link expires in <span className="tabular-nums">{formatRemaining(remainingMs)}</span>
+              </span>
+              <span className="text-zinc-600 dark:text-zinc-400">Pay securely on Kapruka</span>
+            </div>
+
+            <div
+              role="progressbar"
+              aria-label="Time left on payment link"
+              aria-valuemin={0}
+              aria-valuemax={60}
+              aria-valuenow={Math.ceil(remainingMs / 60_000)}
+              aria-valuetext={`${Math.ceil(remainingMs / 60_000)} minutes left`}
+              className="mt-2 h-1 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800"
+            >
+              <div
+                className={`h-full rounded-full transition-[width] duration-1000 ease-linear ${
+                  isUrgent ? 'bg-red-500' : 'bg-emerald-500'
+                }`}
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+          </>
+        )}
+      </div>
+    </section>
   );
 }

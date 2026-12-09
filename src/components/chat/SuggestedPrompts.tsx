@@ -10,16 +10,18 @@ const SUGGESTIONS = [
 
 interface SuggestedPromptsProps {
   onSelect: (prompt: string) => void;
+  disabled?: boolean;
 }
 
-export default function SuggestedPrompts({ onSelect }: SuggestedPromptsProps) {
+export default function SuggestedPrompts({ onSelect, disabled }: SuggestedPromptsProps) {
   return (
-    <div className="flex max-w-xl flex-wrap justify-center gap-2">
+    <div className="flex flex-wrap gap-2">
       {SUGGESTIONS.map((s) => (
         <button
           key={s}
           onClick={() => onSelect(s)}
-          className="rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-600 transition-colors hover:border-emerald-400 hover:text-emerald-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-emerald-500 dark:hover:text-emerald-400"
+          disabled={disabled}
+          className="focus-ring min-h-10 rounded-full border border-zinc-200 bg-white px-4 py-2 text-sm text-zinc-700 hover:border-emerald-300 hover:text-emerald-800 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-emerald-700 dark:hover:text-emerald-200"
         >
           {s}
         </button>

@@ -12,6 +12,51 @@
   --font-mono: var(--font-geist-mono);
 }
 
+/* Animations, used as animate-bump / animate-dot / animate-msg-in. */
+@theme {
+  --animate-bump: bump 0.4s ease-out;
+  --animate-dot: dot 1.2s ease-in-out infinite;
+  --animate-msg-in: msg-in 0.28s ease-out both;
+
+  @keyframes bump {
+    0%, 100% { transform: scale(1); }
+    40% { transform: scale(1.35); }
+  }
+  @keyframes dot {
+    0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
+    40% { opacity: 1; transform: translateY(-3px); }
+  }
+  @keyframes msg-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+/* One consistent keyboard-focus style for every interactive element. */
+@utility focus-ring {
+  &:focus-visible {
+    outline: 2px solid var(--color-emerald-500);
+    outline-offset: 2px;
+  }
+}
+
+/* Horizontal rows that scroll by swipe/trackpad without a visible scrollbar. */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Respect the OS "reduce motion" setting everywhere. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     --background: #0a0a0a;

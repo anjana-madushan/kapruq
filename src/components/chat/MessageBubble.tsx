@@ -1,6 +1,7 @@
-import ReactMarkdown from 'react-markdown';
-import { AlertTriangle, RotateCcw } from 'lucide-react';
+import ReactMarkdown, { type Components } from 'react-markdown';
+import { RotateCcw, TriangleAlert } from 'lucide-react';
 import type { Message } from '@/types/chat';
+import AssistantAvatar from './AssistantAvatar';
 import OrderCard from './OrderCard';
 
 interface MessageBubbleProps {
@@ -9,68 +10,91 @@ interface MessageBubbleProps {
   onRetry?: () => void;
 }
 
+const MARKDOWN: Components = {
+  p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
+  strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+  ul: ({ children }) => (
+    <ul className="mb-2 ml-4 list-disc space-y-1 marker:text-emerald-500">{children}</ul>
+  ),
+  ol: ({ children }) => (
+    <ol className="mb-2 ml-4 list-decimal space-y-1 marker:text-emerald-600">{children}</ol>
+  ),
+  li: ({ children }) => <li>{children}</li>,
+  h1: ({ children }) => <p className="mb-1 font-semibold">{children}</p>,
+  h2: ({ children }) => <p className="mb-1 font-semibold">{children}</p>,
+  h3: ({ children }) => <p className="mb-1 font-semibold">{children}</p>,
+  code: ({ children }) => (
+    <code className="rounded bg-zinc-200 px-1 text-xs dark:bg-zinc-700">{children}</code>
+  ),
+  a: ({ href, children }) => (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="font-medium text-emerald-700 underline underline-offset-2 dark:text-emerald-400"
+    >
+      {children}
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  ),
+};
+
+function Timestamp({ date }: { date: Date }) {
+  return (
+    <time className="px-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+      {date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+    </time>
+  );
+}
+
+function ErrorNotice({ text, onRetry }: { text: string; onRetry?: () => void }) {
+  return (
+    <div
+      role="alert"
+      className="flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-800 sm:max-w-[85%] dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200"
+    >
+      <TriangleAlert className="size-[18px] shrink-0" aria-hidden />
+      <p className="min-w-0 flex-1">{text}</p>
+      {onRetry && (
+        <button
+          onClick={onRetry}
+          className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-full border border-red-300 bg-white px-3.5 text-sm font-medium text-red-800 hover:bg-red-100 dark:border-red-800 dark:bg-transparent dark:text-red-200 dark:hover:bg-red-900/40"
+        >
+          <RotateCcw className="size-3.5" aria-hidden />
+          Try again
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function MessageBubble({ message, onRetry }: MessageBubbleProps) {
-  if (!message.content && !message.order && !message.error && message.role === 'assistant') {
-    return null;
+  if (message.role === 'user') {
+    return (
+      <div className="flex animate-msg-in flex-col items-end gap-1">
+        <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-tr-md bg-emerald-700 px-3.5 py-2.5 text-sm text-white sm:max-w-[75%]">
+          {message.content}
+        </div>
+        <Timestamp date={message.timestamp} />
+      </div>
+    );
   }
 
-  const isUser = message.role === 'user';
+  // An assistant reply that hasn't produced anything yet is represented by the status bubble.
+  if (!message.content && !message.order && !message.error) return null;
 
   return (
-    <div className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
-      <div className={`max-w-[80%] ${isUser ? 'items-end' : 'items-start'} flex flex-col gap-2`}>
+    <div className="flex animate-msg-in gap-2.5">
+      <AssistantAvatar />
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-2.5">
         {message.content && (
-          <div
-            className={`rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
-              isUser
-                ? 'rounded-tr-sm bg-emerald-600 text-white'
-                : 'rounded-tl-sm bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-100'
-            }`}
-          >
-            {isUser ? (
-              message.content
-            ) : (
-              <ReactMarkdown
-                components={{
-                  p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
-                  strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
-                  ul: ({ children }) => <ul className="mb-2 ml-4 list-disc space-y-1">{children}</ul>,
-                  ol: ({ children }) => <ol className="mb-2 ml-4 list-decimal space-y-1">{children}</ol>,
-                  li: ({ children }) => <li>{children}</li>,
-                  h1: ({ children }) => <p className="mb-1 font-semibold">{children}</p>,
-                  h2: ({ children }) => <p className="mb-1 font-semibold">{children}</p>,
-                  h3: ({ children }) => <p className="mb-1 font-semibold">{children}</p>,
-                  code: ({ children }) => <code className="rounded bg-zinc-200 px-1 text-xs dark:bg-zinc-700">{children}</code>,
-                  a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer" className="underline">{children}</a>,
-                }}
-              >
-                {message.content}
-              </ReactMarkdown>
-            )}
+          <div className="w-fit max-w-full break-words rounded-2xl rounded-tl-md bg-zinc-100 px-3.5 py-2.5 text-sm leading-relaxed text-zinc-800 sm:max-w-[85%] dark:bg-zinc-800 dark:text-zinc-100">
+            <ReactMarkdown components={MARKDOWN}>{message.content}</ReactMarkdown>
           </div>
         )}
         {message.order && <OrderCard order={message.order} />}
-        {message.error && (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center gap-2 rounded-2xl rounded-tl-sm border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
-          >
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>{message.error}</span>
-            {onRetry && (
-              <button
-                onClick={onRetry}
-                className="ml-auto flex items-center gap-1 rounded-full border border-red-300 px-2.5 py-1 text-xs font-medium hover:bg-red-100 dark:border-red-800 dark:hover:bg-red-900/40"
-              >
-                <RotateCcw className="h-3 w-3" />
-                Try again
-              </button>
-            )}
-          </div>
-        )}
-        <span className="px-1 text-[10px] text-zinc-400">
-          {message.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-        </span>
+        {message.error && <ErrorNotice text={message.error} onRetry={onRetry} />}
+        <Timestamp date={message.timestamp} />
       </div>
     </div>
   );

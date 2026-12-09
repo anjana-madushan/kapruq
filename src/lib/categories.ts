@@ -1,4 +1,16 @@
-import { Cpu, Gift, Home, Shirt, ShoppingBasket, Star, type LucideIcon } from 'lucide-react';
+import {
+  Cake,
+  Cpu,
+  Gift,
+  Heart,
+  HeartPulse,
+  Home,
+  Shirt,
+  ShoppingBasket,
+  Star,
+  Sun,
+  type LucideIcon,
+} from 'lucide-react';
 import type { ProductCategory } from '@/types/product';
 
 export interface CategoryItem {
@@ -55,4 +67,20 @@ export const CATEGORIES: CategoryItem[] = [
     query: 'Show me everyday essentials',
     icon: Star,
   },
+];
+
+export interface OccasionItem {
+  id: string;
+  label: string;
+  /** Chat message sent when the occasion is picked. */
+  query: string;
+  icon: LucideIcon;
+}
+
+/** Occasion shortcuts on the welcome screen — gifting is the most common Kapruka use. */
+export const OCCASIONS: OccasionItem[] = [
+  { id: 'birthday', label: 'Birthday', query: 'Birthday gift ideas', icon: Cake },
+  { id: 'anniversary', label: 'Anniversary', query: 'Anniversary gift ideas', icon: Heart },
+  { id: 'avurudu', label: 'Avurudu', query: 'Avurudu gifts for the family', icon: Sun },
+  { id: 'get-well', label: 'Get well soon', query: 'Get well soon gifts', icon: HeartPulse },
 ];
