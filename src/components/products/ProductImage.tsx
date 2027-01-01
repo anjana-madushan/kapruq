@@ -1,6 +1,10 @@
+'use client';
+
+import { useState } from 'react';
 import Image from 'next/image';
 import { ShoppingBag } from 'lucide-react';
 import { CATEGORIES } from '@/lib/categories';
+import { isOptimizedImageUrl } from '@/lib/image-hosts';
 import type { Product } from '@/types/product';
 
 interface ProductImageProps {
@@ -11,12 +15,28 @@ interface ProductImageProps {
   iconClassName?: string;
 }
 
-/** Product photo, or a tinted category icon when Kapruka returned no image. */
+/**
+ * Product photo, or a tinted category icon when there's no image or it fails to load.
+ * Images from hosts not configured in next.config.ts load directly (`unoptimized`)
+ * instead of crashing the page.
+ */
 export default function ProductImage({ product, sizes, className = '', iconClassName = 'size-10' }: ProductImageProps) {
-  if (product.imageUrl) {
+  // Remembers which URL failed, so a different product in this slot gets a fresh try.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const src = product.imageUrl;
+
+  if (src && src !== failedSrc) {
     return (
       <div className={`relative overflow-hidden bg-zinc-100 dark:bg-zinc-800 ${className}`}>
-        <Image src={product.imageUrl} alt="" fill sizes={sizes} className="object-cover" />
+        <Image
+          src={src}
+          alt=""
+          fill
+          sizes={sizes}
+          unoptimized={!isOptimizedImageUrl(src)}
+          onError={() => setFailedSrc(src)}
+          className="object-cover"
+        />
       </div>
     );
   }
