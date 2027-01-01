@@ -1,6 +1,7 @@
 import ReactMarkdown, { type Components } from 'react-markdown';
 import { RotateCcw, TriangleAlert } from 'lucide-react';
 import type { Message } from '@/types/chat';
+import { formatFullDateTime, formatMessageTime } from '@/lib/format-date';
 import AssistantAvatar from './AssistantAvatar';
 import OrderCard from './OrderCard';
 import OrderConfirmCard from './OrderConfirmCard';
@@ -43,10 +44,15 @@ const MARKDOWN: Components = {
   ),
 };
 
+/** When the message was sent: date and time, with the full date on hover. */
 function Timestamp({ date }: { date: Date }) {
   return (
-    <time className="px-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-      {date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+    <time
+      dateTime={date.toISOString()}
+      title={formatFullDateTime(date)}
+      className="px-0.5 text-[11px] text-zinc-500 dark:text-zinc-400"
+    >
+      {formatMessageTime(date)}
     </time>
   );
 }
